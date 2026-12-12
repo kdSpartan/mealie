@@ -6,6 +6,17 @@
 */
 
 export type ExportTypes = "json";
+export type FoodNutritionMatchType = "auto" | "manual" | "ignored";
+export type IngredientNutritionStatus =
+  | "ok"
+  | "estimated"
+  | "no_food"
+  | "no_match"
+  | "unknown_unit"
+  | "no_quantity"
+  | "ignored"
+  | "recipe_reference"
+  | "error";
 export type RegisteredParser = "nlp" | "brute" | "openai";
 export type OrderByNullPosition = "first" | "last";
 export type OrderDirection = "asc" | "desc";
@@ -121,6 +132,37 @@ export interface ExportRecipes {
   recipes: string[];
   exportType?: ExportTypes;
 }
+export interface FdcFoodData {
+  fdcId: number;
+  description: string;
+  dataType?: string | null;
+  nutrients?: {
+    [k: string]: number;
+  };
+  portions?: FdcPortion[];
+}
+export interface FdcPortion {
+  name: string;
+  amount?: number;
+  grams: number;
+}
+export interface FdcSearchResult {
+  fdcId: number;
+  description: string;
+  dataType: string | null;
+  brand: string | null;
+  caloriesPer100g: number | null;
+}
+export interface FoodNutritionMatch {
+  foodId: string;
+  foodName: string;
+  matchType: FoodNutritionMatchType | null;
+  foodData: FdcFoodData | null;
+}
+export interface FoodNutritionMatchUpdate {
+  fdcId?: number | null;
+  ignore?: boolean;
+}
 export interface IngredientConfidence {
   average?: number | null;
   comment?: number | null;
@@ -202,6 +244,19 @@ export interface IngredientFoodSave {
   substitutions?: IngredientFoodSubstitutionCreate[];
   householdsWithIngredientFood?: string[];
   groupId: string;
+}
+export interface IngredientNutritionBreakdown {
+  referenceId: string | null;
+  display: string;
+  foodId: string | null;
+  foodName: string | null;
+  matchType: FoodNutritionMatchType | null;
+  fdcId: number | null;
+  fdcDescription: string | null;
+  grams: number | null;
+  calories: number | null;
+  status: IngredientNutritionStatus;
+  note: string | null;
 }
 export interface IngredientReferences {
   referenceId?: string | null;
@@ -444,6 +499,16 @@ export interface RecipeIngredientSubstitutionCreate {
 }
 export interface RecipeLastMade {
   timestamp: string | null;
+}
+export interface RecipeNutritionCalculateRequest {
+  recipeIngredient?: RecipeIngredient[];
+  recipeServings?: number;
+}
+export interface RecipeNutritionCalculation {
+  nutrition: Nutrition;
+  servings: number;
+  ingredients: IngredientNutritionBreakdown[];
+  saved: boolean;
 }
 export interface RecipeOut {
   id: string;

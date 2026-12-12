@@ -9,6 +9,24 @@
       </v-card-subtitle>
       <v-divider class="mx-2 my-1" />
       <v-card-text v-if="edit">
+        <template v-if="ingredients">
+          <BaseButton
+            class="mb-3"
+            size="small"
+            @click="calculatorOpen = true"
+          >
+            <template #icon>
+              {{ $globals.icons.foods }}
+            </template>
+            {{ $t("recipe.nutrition-calc-button") }}
+          </BaseButton>
+          <RecipeDialogNutritionCalculator
+            v-model="calculatorOpen"
+            :ingredients="ingredients"
+            :servings="servings"
+            @apply="modelValue = { ...modelValue, ...$event }"
+          />
+        </template>
         <div
           v-for="(item, key, index) in modelValue"
           :key="index"
@@ -52,15 +70,23 @@
 
 <script setup lang="ts">
 import { parseNutritionValue, useNutritionLabels } from "~/composables/recipes";
-import type { Nutrition } from "~/lib/api/types/recipe";
+import type { Nutrition, RecipeIngredient } from "~/lib/api/types/recipe";
+import RecipeDialogNutritionCalculator from "~/components/Domain/Recipe/RecipeDialogNutritionCalculator.vue";
 import type { NutritionLabelType } from "~/composables/recipes/use-recipe-nutrition";
 
 interface Props {
   edit?: boolean;
+  /** When given (in edit mode), offers to calculate the values from these ingredients */
+  ingredients?: RecipeIngredient[] | null;
+  servings?: number;
 }
 const props = withDefaults(defineProps<Props>(), {
   edit: true,
+  ingredients: null,
+  servings: 1,
 });
+
+const calculatorOpen = ref(false);
 
 const modelValue = defineModel<Nutrition>({ required: true });
 
