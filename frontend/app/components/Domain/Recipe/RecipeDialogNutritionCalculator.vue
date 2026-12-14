@@ -110,28 +110,47 @@
     </template>
   </BaseDialog>
 
-  <!-- Choose a USDA match for one food -->
+  <!-- Fix one food: pick its USDA match and/or give it your own weights -->
   <BaseDialog
     v-model="matcher.open"
     :icon="$globals.icons.search"
     :title="`${$t('recipe.nutrition-calc-choose-match')}: ${matcher.foodName}`"
-    width="700"
+    width="760"
     :loading="matcher.loading"
   >
     <v-card-text>
+      <div class="text-subtitle-1 font-weight-medium mb-1">
+        {{ $t("recipe.nutrition-calc-usda-match") }}
+      </div>
+      <div
+        v-if="matcher.currentDescription"
+        class="text-caption mb-2"
+      >
+        {{ $t("recipe.nutrition-calc-current-match", { description: matcher.currentDescription }) }}
+      </div>
       <v-text-field
         v-model="matcher.query"
         :label="$t('recipe.nutrition-calc-search-usda')"
         :prepend-inner-icon="$globals.icons.search"
+        :hint="$t('recipe.nutrition-calc-search-hint')"
+        persistent-hint
         variant="outlined"
         density="compact"
-        hide-details
         autofocus
-        @keydown.enter.prevent="search"
+        @keydown.enter.prevent.stop="search"
       />
+      <v-alert
+        v-if="matcher.searchError"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mt-2"
+      >
+        {{ matcher.searchError }}
+      </v-alert>
       <v-list
         density="compact"
-        max-height="400"
+        max-height="300"
         class="overflow-y-auto mt-2"
       >
         <v-list-item
@@ -150,10 +169,71 @@
             </template>
           </v-list-item-subtitle>
         </v-list-item>
-        <v-list-item v-if="matcher.searched && !matcher.results.length && !matcher.loading">
+        <v-list-item v-if="matcher.searched && !matcher.results.length && !matcher.loading && !matcher.searchError">
           <v-list-item-title>{{ $t("recipe.nutrition-calc-no-results") }}</v-list-item-title>
         </v-list-item>
       </v-list>
+
+      <v-divider class="my-3" />
+
+      <div class="text-subtitle-1 font-weight-medium">
+        {{ $t("recipe.nutrition-calc-your-weights") }}
+      </div>
+      <p class="text-caption mb-2">
+        {{ $t("recipe.nutrition-calc-your-weights-description") }}
+      </p>
+      <div
+        v-for="(portion, i) in matcher.portions"
+        :key="i"
+        class="d-flex align-center ga-2 mb-1"
+      >
+        <v-text-field
+          v-model="portion.name"
+          :label="$t('recipe.nutrition-calc-weight-name')"
+          density="compact"
+          variant="outlined"
+          hide-details
+        />
+        <v-number-input
+          v-model="portion.grams"
+          :label="$t('recipe.nutrition-calc-weight-grams')"
+          :min="0"
+          :precision="null"
+          control-variant="hidden"
+          density="compact"
+          variant="outlined"
+          hide-details
+          style="max-width: 140px"
+        />
+        <v-btn
+          :icon="$globals.icons.delete"
+          size="small"
+          variant="text"
+          @click="matcher.portions.splice(i, 1)"
+        />
+      </div>
+      <div class="d-flex ga-2 mt-2">
+        <BaseButton
+          size="small"
+          @click="addPortion"
+        >
+          <template #icon>
+            {{ $globals.icons.createAlt }}
+          </template>
+          {{ $t("recipe.nutrition-calc-add-weight") }}
+        </BaseButton>
+        <BaseButton
+          size="small"
+          color="success"
+          :disabled="matcher.loading"
+          @click="savePortions"
+        >
+          <template #icon>
+            {{ $globals.icons.save }}
+          </template>
+          {{ $t("recipe.nutrition-calc-save-weights") }}
+        </BaseButton>
+      </div>
     </v-card-text>
     <template #custom-card-action>
       <BaseButton
@@ -185,6 +265,7 @@ import { useUserApi } from "~/composables/api";
 import { alert } from "~/composables/use-toast";
 import { useNutritionLabels } from "~/composables/recipes";
 import type {
+  FdcPortion,
   FdcSearchResult,
   FoodNutritionMatchUpdate,
   IngredientNutritionBreakdown,
@@ -209,8 +290,13 @@ const { labels } = useNutritionLabels();
 const loading = ref(false);
 const result = ref<RecipeNutritionCalculation | null>(null);
 
-function errorMessage(error: any): string {
-  return error?.response?.data?.detail?.message || i18n.t("recipe.nutrition-calc-failed");
+function errorMessage(error: any, fallback?: string): string {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail?.message === "string") return detail.message;
+  if (typeof detail === "string") return detail;
+  const status = error?.response?.status;
+  const base = fallback || i18n.t("recipe.nutrition-calc-failed");
+  return status ? `${base} (HTTP ${status})` : base;
 }
 
 async function calculate() {
@@ -278,36 +364,73 @@ const matcher = reactive({
   open: false,
   loading: false,
   searched: false,
+  searchError: "",
   foodId: "",
   foodName: "",
+  unitName: "",
   query: "",
   currentFdcId: null as number | null,
+  currentDescription: "",
   results: [] as FdcSearchResult[],
+  portions: [] as FdcPortion[],
 });
 
 async function search() {
   if (!matcher.query.trim()) return;
   matcher.loading = true;
+  matcher.searchError = "";
   const { data, error } = await api.foods.searchNutrition(matcher.query.trim());
   matcher.loading = false;
   matcher.searched = true;
   if (error) {
-    alert.error(errorMessage(error));
+    matcher.results = [];
+    matcher.searchError = i18n.t("recipe.nutrition-calc-search-failed", { message: errorMessage(error, "") || "?" });
     return;
   }
   matcher.results = data || [];
 }
 
-function openMatcher(row: IngredientNutritionBreakdown) {
+async function openMatcher(row: IngredientNutritionBreakdown) {
   if (!row.foodId) return;
   matcher.foodId = row.foodId;
   matcher.foodName = row.foodName || "";
+  matcher.unitName = row.unitName || "";
   matcher.query = row.foodName || "";
   matcher.currentFdcId = row.fdcId;
+  matcher.currentDescription = row.fdcDescription || "";
   matcher.results = [];
+  matcher.portions = [];
   matcher.searched = false;
+  matcher.searchError = "";
   matcher.open = true;
+
+  const { data } = await api.foods.getNutritionMatch(row.foodId);
+  matcher.portions = (data?.customPortions || []).map(p => ({ ...p }));
+  if (!matcher.portions.length && (row.status === "unknown_unit" || row.status === "estimated")) {
+    addPortion();
+  }
   search();
+}
+
+function addPortion() {
+  const used = new Set(matcher.portions.map(p => p.name));
+  const name = matcher.unitName && !used.has(matcher.unitName) ? matcher.unitName : used.has("each") ? "" : "each";
+  matcher.portions.push({ name, amount: 1, grams: 0 });
+}
+
+async function savePortions() {
+  matcher.loading = true;
+  const portions = matcher.portions
+    .filter(p => p.name.trim() && Number(p.grams) > 0)
+    .map(p => ({ name: p.name.trim(), amount: 1, grams: Number(p.grams) }));
+  const { error } = await api.foods.setNutritionPortions(matcher.foodId, { portions });
+  matcher.loading = false;
+  if (error) {
+    alert.error(errorMessage(error));
+    return;
+  }
+  matcher.open = false;
+  await calculate();
 }
 
 async function saveMatch(update: FoodNutritionMatchUpdate) {

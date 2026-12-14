@@ -119,10 +119,15 @@ class FakeUsda:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.fail_search_types: list[str] = []
 
     async def get(self, path: str, params: dict[str, Any]) -> Any:
         self.calls.append((path, params))
         if path == "/foods/search":
+            if self.fail_search_types and set(self.fail_search_types) & set(params.get("dataType") or []):
+                from mealie.services.nutrition.usda_client import UsdaApiError
+
+                raise UsdaApiError("USDA FoodData Central returned HTTP 400")
             return {"foods": search_results(params["query"])}
         fdc_id = int(path.rsplit("/", 1)[-1])
         return FOODS.get(fdc_id)
@@ -133,7 +138,7 @@ class FakeUsda:
     def install(self, monkeypatch: Any, client_cls: Any) -> None:
         fake = self
 
-        async def _get(_client: Any, path: str, params: dict[str, Any]) -> Any:
-            return await fake.get(path, params)
+        async def _request(_client: Any, method: str, path: str, params: dict[str, Any], json: Any = None) -> Any:
+            return await fake.get(path, {**params, **(json or {})})
 
-        monkeypatch.setattr(client_cls, "_get", _get)
+        monkeypatch.setattr(client_cls, "_request", _request)

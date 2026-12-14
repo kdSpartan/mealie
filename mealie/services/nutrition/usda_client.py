@@ -184,11 +184,11 @@ class UsdaFoodDataClient:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
-    async def _get(self, path: str, params: dict[str, Any]) -> Any:
+    async def _request(self, method: str, path: str, params: dict[str, Any], json: Any = None) -> Any:
         params = {**params, "api_key": self.api_key}
         try:
             async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
-                response = await client.get(f"{self.base_url}{path}", params=params)
+                response = await client.request(method, f"{self.base_url}{path}", params=params, json=json)
         except httpx.HTTPError as e:
             raise UsdaApiError(f"Could not reach USDA FoodData Central: {e.__class__.__name__}") from e
 
@@ -200,20 +200,27 @@ class UsdaFoodDataClient:
             raise UsdaApiError("USDA FoodData Central rate limit reached, try again later")
         if response.status_code >= 400:
             raise UsdaApiError(f"USDA FoodData Central returned HTTP {response.status_code}")
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as e:
+            raise UsdaApiError("USDA FoodData Central returned an unreadable response") from e
+
+    async def _get(self, path: str, params: dict[str, Any]) -> Any:
+        return await self._request("GET", path, params)
+
+    async def _post(self, path: str, body: dict[str, Any]) -> Any:
+        return await self._request("POST", path, {}, json=body)
 
     async def search(
         self, query: str, data_types: list[str] | None = None, page_size: int = 25
     ) -> list[dict[str, Any]]:
-        data = await self._get(
+        # POST takes the data types as a JSON list, which avoids any trouble with commas or
+        # parentheses ("Survey (FNDDS)") in a query string
+        data = await self._post(
             "/foods/search",
-            {
-                "query": query,
-                "dataType": ",".join(data_types or DATA_TYPES_ALL),
-                "pageSize": page_size,
-            },
+            {"query": query, "dataType": data_types or DATA_TYPES_ALL, "pageSize": page_size},
         )
-        return list((data or {}).get("foods") or [])
+        return [food for food in (data or {}).get("foods") or [] if food.get("fdcId")]
 
     async def get_food(self, fdc_id: int) -> FdcFoodData | None:
         data = await self._get(f"/food/{int(fdc_id)}", {})

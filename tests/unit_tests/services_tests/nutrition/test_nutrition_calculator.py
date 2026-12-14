@@ -124,3 +124,73 @@ def test_score_match_prefers_plain_ingredient():
     assert good > score_match("egg", "Babyfood, cereal, egg yolks and bacon")
     assert score_match("all-purpose flour", "Wheat flour, white, all-purpose, enriched, bleached") >= 6
     assert score_match("flour", "Babyfood, cereal, mixed, with bananas, dry") < 6
+
+
+@pytest.mark.parametrize(
+    "query, better, worse",
+    [
+        (
+            "chicken thigh",
+            "Chicken, broilers or fryers, thigh, meat and skin, raw",
+            "Chicken, skin (drumsticks and thighs), raw",
+        ),
+        ("chicken broth", "Soup, chicken broth, ready-to-serve", "Chicken, canned, no broth"),
+        ("garlic", "Garlic, raw", "Garlic powder"),
+        ("lemon juice", "Lemon juice, raw", "Lemons, raw, without peel"),
+    ],
+)
+def test_score_match_real_world_cases(query: str, better: str, worse: str):
+    assert score_match(query, better) > score_match(query, worse)
+
+
+def test_score_match_prefers_sr_legacy_for_household_weights():
+    assert score_match("garlic", "Garlic, raw", "SR Legacy") > score_match("garlic", "Garlic, raw", "Foundation")
+
+
+@pytest.mark.parametrize(
+    "text, quantity, grams",
+    [
+        ("about 1 ½ pounds, *", 7, 680.4),
+        ("about 1½ lbs", 7, 680.4),
+        ("(680 g) boneless", 1, 680),
+        ("6 oz each", 4, 680.4),
+        ("1/2 lb", 1, 226.8),
+        ("finely chopped", 1, None),
+        ("cut into 2 inch pieces", 1, None),
+    ],
+)
+def test_weight_in_text(text: str, quantity: float, grams: float | None):
+    from mealie.services.nutrition.calculator import weight_in_text
+
+    result = weight_in_text(text, quantity)
+    if grams is None:
+        assert result is None
+    else:
+        assert result == pytest.approx(grams, abs=0.1)
+
+
+def test_note_weight_beats_count_but_not_a_mass_unit(egg: FdcFoodData):
+    result = ingredient_grams(7, None, egg, note="about 1 ½ pounds")
+    assert result.grams == pytest.approx(680.4, abs=0.1)
+    assert result.status == IngredientNutritionStatus.ok
+
+    # the unit already says how much; the note's weight is ignored
+    result = ingredient_grams(100, unit("gram", abbreviation="g"), egg, note="about 1 pound")
+    assert result.grams == 100
+
+
+def test_custom_portions(egg: FdcFoodData):
+    from mealie.schema.recipe.recipe_nutrition_calculation import FdcPortion
+
+    custom = [FdcPortion(name="each", grams=60), FdcPortion(name="jumbo", grams=70)]
+    result = ingredient_grams(2, None, egg, custom_portions=custom)
+    assert result.grams == 120 and result.status == IngredientNutritionStatus.ok
+
+    result = ingredient_grams(2, unit("jumbo"), egg, custom_portions=custom)
+    assert result.grams == 140
+
+    # a food with no USDA per-item weight at all
+    shallot = FdcFoodData(fdc_id=2, description="Shallots, raw", nutrients={"calories": 72})
+    assert ingredient_grams(1, None, shallot).status == IngredientNutritionStatus.unknown_unit
+    result = ingredient_grams(1, None, shallot, custom_portions=[FdcPortion(name="small", grams=25)])
+    assert result.grams == 25

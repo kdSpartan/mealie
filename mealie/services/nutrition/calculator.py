@@ -126,6 +126,71 @@ def _standard_amount(quantity: float, unit: IngredientUnitCreate) -> tuple[str |
     return None, None
 
 
+_UNICODE_FRACTIONS = {
+    "½": 0.5,
+    "⅓": 1 / 3,
+    "⅔": 2 / 3,
+    "¼": 0.25,
+    "¾": 0.75,
+    "⅛": 0.125,
+    "⅜": 0.375,
+    "⅝": 0.625,
+    "⅞": 0.875,
+}
+_EACH = re.compile(r"^\s*(each|apiece|per\b|a piece)", re.IGNORECASE)
+_MASS_IN_TEXT = re.compile(
+    r"(?P<num>\d+(?:[.,]\d+)?(?:\s*[½⅓⅔¼¾⅛⅜⅝⅞])?|\d+\s+\d+/\d+|\d+/\d+|[½⅓⅔¼¾⅛⅜⅝⅞])\s*"
+    r"(?:-\s*)?(?P<unit>kilograms?|kg|grams?|g|ounces?|oz|pounds?|lbs?|lb)\b",
+    re.IGNORECASE,
+)
+
+
+def _parse_number(text: str) -> float | None:
+    text = text.strip().replace(",", ".")
+    total = 0.0
+    for part in text.split():
+        if part in _UNICODE_FRACTIONS:
+            total += _UNICODE_FRACTIONS[part]
+            continue
+        if part[-1] in _UNICODE_FRACTIONS:
+            total += _UNICODE_FRACTIONS[part[-1]]
+            part = part[:-1]
+            if not part:
+                continue
+        if "/" in part:
+            num, _, den = part.partition("/")
+            try:
+                total += float(num) / float(den)
+            except ValueError, ZeroDivisionError:
+                return None
+            continue
+        try:
+            total += float(part)
+        except ValueError:
+            return None
+    return total or None
+
+
+def weight_in_text(text: str | None, quantity: float | None = None) -> float | None:
+    """
+    Finds a weight written in an ingredient's text, in grams: "about 1 ½ pounds" or "(680 g)" is the
+    total, and "(6 oz each)" is multiplied by the quantity.
+    """
+
+    if not text:
+        return None
+    for match in _MASS_IN_TEXT.finditer(text):
+        amount = _parse_number(match.group("num"))
+        grams_per = _lookup(MASS_GRAMS, match.group("unit"))
+        if not (amount and grams_per):
+            continue
+        grams = amount * grams_per
+        if _EACH.match(text[match.end() :]):
+            grams *= quantity or 1
+        return grams
+    return None
+
+
 @dataclass
 class GramsResult:
     grams: float | None
@@ -145,16 +210,68 @@ def _density(food: FdcFoodData) -> tuple[float, FdcPortion] | None:
     return None
 
 
+def _grams_from_custom(
+    quantity: float, unit: IngredientUnitCreate | None, custom: list[FdcPortion]
+) -> GramsResult | None:
+    """The user's own weights: matched by unit name, or for no unit, one named "each" (or the only one)"""
+
+    def result(portion: FdcPortion) -> GramsResult:
+        grams = quantity * portion.grams / (portion.amount or 1)
+        note = f"Your weight: {_fmt(portion.amount)} {portion.name} = {_fmt(portion.grams)} g"
+        return GramsResult(grams, IngredientNutritionStatus.ok, note)
+
+    if unit:
+        names = _unit_names(unit)
+        for portion in custom:
+            if _norm(portion.name) in names or any(_word_match(n, _norm(portion.name)) for n in names):
+                return result(portion)
+        return None
+
+    for portion in custom:
+        if _norm(portion.name) in ("each", "item", "whole", "piece", ""):
+            return result(portion)
+    countable = [p for p in custom if _portion_measure(p)[0] is None]
+    if len(countable) == 1:
+        return result(countable[0])
+    return None
+
+
 def _word_match(needle: str, haystack: str) -> bool:
     needle = needle.rstrip("s")
     return any(word.rstrip("s") == needle for word in haystack.split()) or (" " in needle and needle in haystack)
 
 
-def ingredient_grams(quantity: float | None, unit: IngredientUnitCreate | None, food: FdcFoodData) -> GramsResult:
-    """Converts an ingredient amount to grams using the unit and the USDA food's portions"""
+def ingredient_grams(
+    quantity: float | None,
+    unit: IngredientUnitCreate | None,
+    food: FdcFoodData,
+    custom_portions: list[FdcPortion] | None = None,
+    note: str | None = None,
+) -> GramsResult:
+    """
+    Converts an ingredient amount to grams.
+
+    In order: a mass unit; a weight written in the note ("7 thighs, about 1 ½ pounds"); the user's own
+    weights for this food; then the USDA food's portions.
+    """
+
+    if unit:
+        kind, _ = _standard_amount(quantity or 1, unit)
+        is_mass = kind == "mass" or any(_lookup(MASS_GRAMS, n) is not None for n in _unit_names(unit))
+    else:
+        is_mass = False
+
+    if not is_mass and (noted := weight_in_text(note, quantity)):
+        return GramsResult(noted, IngredientNutritionStatus.ok, f"Using the weight in the note ({_fmt(noted)} g)")
 
     if not quantity:
         return GramsResult(None, IngredientNutritionStatus.no_quantity, "No amount, not counted")
+
+    custom = custom_portions or []
+    if custom:
+        result = _grams_from_custom(quantity, unit, custom)
+        if result:
+            return result
 
     if unit:
         kind, amount = _standard_amount(quantity, unit)
@@ -204,7 +321,7 @@ def ingredient_grams(quantity: float | None, unit: IngredientUnitCreate | None, 
         return GramsResult(
             None,
             IngredientNutritionStatus.unknown_unit,
-            f'Couldn\'t convert "{unit.name}" to grams for this food',
+            f'Couldn\'t convert "{unit.name}" to grams. Add your own weight for it with the edit button',
         )
 
     # no unit, so it's a count of whole items ("2 eggs")
@@ -225,7 +342,11 @@ def ingredient_grams(quantity: float | None, unit: IngredientUnitCreate | None, 
             f"Assumed each is {portion.name} ({_fmt(portion.grams / (portion.amount or 1))} g)",
         )
 
-    return GramsResult(None, IngredientNutritionStatus.unknown_unit, "No unit, and USDA has no per-item weight")
+    return GramsResult(
+        None,
+        IngredientNutritionStatus.unknown_unit,
+        "USDA has no per-item weight. Add your own (e.g. each = 150 g) with the edit button",
+    )
 
 
 NUTRITION_FIELDS = list(Nutrition.model_fields.keys())
@@ -264,32 +385,89 @@ class NutritionTotals:
         return Nutrition(**out)
 
 
-def score_match(query: str, description: str) -> float:
+PART_WORDS = {
+    "skin",
+    "giblet",
+    "liver",
+    "gizzard",
+    "heart",
+    "neck",
+    "back",
+    "feet",
+    "fat",
+    "bone",
+    "broth",
+    "stock",
+    "juice",
+    "peel",
+    "powder",
+    "dried",
+    "dehydrated",
+    "dry",
+    "oil",
+    "sauce",
+    "seasoning",
+    "flavored",
+    "imitation",
+    "substitute",
+    "extract",
+    "concentrate",
+    "frozen",
+    "canned",
+    "babyfood",
+    "infant",
+    "formula",
+    "restaurant",
+}
+"""Words that turn a food into a different product or cut when the query doesn't ask for them"""
+
+NEGATIONS = ("no", "without", "free", "less")
+
+
+def _words(text: str) -> list[str]:
+    return [w.rstrip("s") if len(w) > 3 else w for w in _norm(text).replace(".", " ").split() if w]
+
+
+def score_match(query: str, description: str, data_type: str | None = None) -> float:
     """
     Ranks a USDA search result for a Mealie food name; higher is better.
 
-    USDA descriptions read like "Onions, raw" or "Chicken, broilers or fryers, breast, meat only, raw".
-    We favour results whose leading words are the query and that are raw/plain, and penalise long ones.
+    USDA descriptions read like "Onions, raw" or "Chicken, broilers or fryers, thigh, meat and skin, raw".
+    We favour results that contain every query word, lead with one of them and are raw/plain; and we
+    penalise ones that negate a query word ("Chicken, canned, no broth" for "chicken broth"), or name a
+    different part or product before the query is satisfied ("Chicken, skin (... thighs)" for "chicken thigh").
     """
-    q_words = [w.rstrip("s") for w in _norm(query).replace(".", " ").split() if w]
-    desc = _norm(description).replace(".", " ")
-    segments = [s.strip() for s in description.lower().split(",")]
-    d_words = [w.rstrip("s") for w in desc.split()]
-    if not q_words:
+    q_words = _words(query)
+    d_words = _words(description)
+    if not q_words or not d_words:
         return 0
+    q_set = set(q_words)
 
-    covered = sum(1 for w in q_words if w in d_words) / len(q_words)
+    covered = sum(1 for w in q_set if w in d_words) / len(q_set)
     score = covered * 10
 
-    first = [w.rstrip("s") for w in _norm(segments[0]).split()] if segments else []
-    if first and first[0] in q_words:
+    segments = [seg for seg in description.lower().split(",") if seg.strip()]
+    first = _words(segments[0]) if segments else []
+    if first and first[0] in q_set:
         score += 3
-    if set(first) <= set(q_words):
+    if first and set(first) <= q_set:
         score += 2
-    if "raw" in d_words and "raw" not in q_words:
+    if "raw" in d_words and "raw" not in q_set:
         score += 1.5
-    for word in ("babyfood", "infant", "formula", "restaurant", "fast food", "dehydrated"):
-        if word in desc and word not in " ".join(q_words):
-            score -= 4
-    score -= max(0, len(segments) - 2) * 0.6
+    score -= max(0, len(segments) - 2) * 0.4
+
+    # where the last query word appears; part words before it describe what the food actually is
+    matched_positions = [i for i, w in enumerate(d_words) if w in q_set]
+    last_match = max(matched_positions) if matched_positions else -1
+    for i, word in enumerate(d_words):
+        if word in q_set:
+            continue
+        if word in NEGATIONS and i + 1 < len(d_words) and d_words[i + 1] in q_set:
+            score -= 12
+        elif word in PART_WORDS:
+            score -= 4 if i < last_match or last_match < 0 else 1.5
+
+    # SR Legacy has household weights ("1 clove", "1 thigh") that Foundation foods often lack
+    if data_type == "SR Legacy":
+        score += 1
     return score

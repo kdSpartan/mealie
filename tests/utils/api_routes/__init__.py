@@ -381,6 +381,11 @@ def foods_item_id_nutrition(item_id):
     return f"{prefix}/foods/{item_id}/nutrition"
 
 
+def foods_item_id_nutrition_portions(item_id):
+    """`/api/foods/{item_id}/nutrition/portions`"""
+    return f"{prefix}/foods/{item_id}/nutrition/portions"
+
+
 def groups_ai_providers_prompts_prompt_name(prompt_name):
     """`/api/groups/ai-providers/prompts/{prompt_name}`"""
     return f"{prefix}/groups/ai-providers/prompts/{prompt_name}"

@@ -158,10 +158,14 @@ export interface FoodNutritionMatch {
   foodName: string;
   matchType: FoodNutritionMatchType | null;
   foodData: FdcFoodData | null;
+  customPortions: FdcPortion[];
 }
 export interface FoodNutritionMatchUpdate {
   fdcId?: number | null;
   ignore?: boolean;
+}
+export interface FoodNutritionPortionsUpdate {
+  portions?: FdcPortion[];
 }
 export interface IngredientConfidence {
   average?: number | null;
@@ -250,6 +254,7 @@ export interface IngredientNutritionBreakdown {
   display: string;
   foodId: string | null;
   foodName: string | null;
+  unitName: string | null;
   matchType: FoodNutritionMatchType | null;
   fdcId: number | null;
   fdcDescription: string | null;

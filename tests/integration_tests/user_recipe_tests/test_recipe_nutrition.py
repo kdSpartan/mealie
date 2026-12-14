@@ -155,3 +155,44 @@ def test_calculate_and_save_for_recipe(
 
     response = api_client.post("/api/recipes/does-not-exist/nutrition", headers=unique_user.token)
     assert response.status_code == 404
+
+
+def test_custom_portions_are_used_and_survive_rematching(
+    api_client: TestClient, unique_user: TestUser, usda: FakeUsda, ingredients: list[dict]
+):
+    egg_id = ingredients[1]["food"]["id"]
+    route = f"/api/foods/{egg_id}/nutrition/portions"
+
+    response = api_client.put(route, json={"portions": [{"name": "each", "grams": 60}]}, headers=unique_user.token)
+    assert response.status_code == 200, response.text
+    assert response.json()["customPortions"][0]["grams"] == 60
+
+    body = {"recipeIngredient": ingredients, "recipeServings": 1}
+    data = api_client.post(CALCULATE, json=body, headers=unique_user.token).json()
+    assert data["ingredients"][1]["grams"] == 120
+    assert data["ingredients"][1]["status"] == "ok"
+
+    # changing the USDA match keeps the household's weights
+    api_client.put(f"/api/foods/{egg_id}/nutrition", json={"fdcId": 171287}, headers=unique_user.token)
+    match = api_client.get(f"/api/foods/{egg_id}/nutrition", headers=unique_user.token).json()
+    assert match["matchType"] == "manual"
+    assert match["customPortions"] == [{"name": "each", "amount": 1.0, "grams": 60.0}]
+
+    # and they can be cleared
+    response = api_client.put(route, json={"portions": []}, headers=unique_user.token)
+    assert response.json()["customPortions"] == []
+
+
+def test_note_weight_is_used(api_client: TestClient, unique_user: TestUser, usda: FakeUsda, ingredients: list[dict]):
+    ingredients[1]["note"] = "about 1 ½ pounds"
+    body = {"recipeIngredient": ingredients[1:2], "recipeServings": 1}
+    data = api_client.post(CALCULATE, json=body, headers=unique_user.token).json()
+    assert data["ingredients"][0]["grams"] == pytest.approx(680.4, abs=0.1)
+
+
+def test_search_falls_back_to_generic_foods(api_client: TestClient, unique_user: TestUser, usda: FakeUsda):
+    usda.fail_search_types = ["Branded"]
+    response = api_client.get("/api/foods/nutrition/search", params={"query": "egg"}, headers=unique_user.token)
+    assert response.status_code == 200
+    assert response.json()[0]["fdcId"] == 171287
+    assert usda.calls[-1][1]["dataType"] == ["Foundation", "SR Legacy"]

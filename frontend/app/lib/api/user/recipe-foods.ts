@@ -3,6 +3,7 @@ import type {
   FdcSearchResult,
   FoodNutritionMatch,
   FoodNutritionMatchUpdate,
+  FoodNutritionPortionsUpdate,
   IngredientFoodCreate,
   IngredientFoodOut,
 } from "~/lib/api/types/recipe";
@@ -16,6 +17,7 @@ const routes = {
   merge: `${prefix}/foods/merge`,
   nutritionSearch: `${prefix}/foods/nutrition/search`,
   foodsFoodNutrition: (id: string) => `${prefix}/foods/${id}/nutrition`,
+  foodsFoodNutritionPortions: (id: string) => `${prefix}/foods/${id}/nutrition/portions`,
 };
 
 export class FoodAPI extends BaseCRUDAPI<IngredientFoodCreate, IngredientFoodOut> {
@@ -40,5 +42,12 @@ export class FoodAPI extends BaseCRUDAPI<IngredientFoodCreate, IngredientFoodOut
 
   setNutritionMatch(foodId: string, data: FoodNutritionMatchUpdate) {
     return this.requests.put<FoodNutritionMatch, FoodNutritionMatchUpdate>(routes.foodsFoodNutrition(foodId), data);
+  }
+
+  setNutritionPortions(foodId: string, data: FoodNutritionPortionsUpdate) {
+    return this.requests.put<FoodNutritionMatch, FoodNutritionPortionsUpdate>(
+      routes.foodsFoodNutritionPortions(foodId),
+      data,
+    );
   }
 }
