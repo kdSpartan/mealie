@@ -62,6 +62,18 @@ from .recipe_ingredient import (
 )
 from .recipe_notes import RecipeNote
 from .recipe_nutrition import Nutrition
+from .recipe_nutrition_calculation import (
+    FdcFoodData,
+    FdcPortion,
+    FdcSearchResult,
+    FoodNutritionMatch,
+    FoodNutritionMatchType,
+    FoodNutritionMatchUpdate,
+    IngredientNutritionBreakdown,
+    IngredientNutritionStatus,
+    RecipeNutritionCalculateRequest,
+    RecipeNutritionCalculation,
+)
 from .recipe_organizers import (
     CategoryCreate,
     CategoryDraft,
@@ -147,6 +159,16 @@ __all__ = [
     "RecipeStep",
     "RecipeImageTypes",
     "Nutrition",
+    "FdcFoodData",
+    "FdcPortion",
+    "FdcSearchResult",
+    "FoodNutritionMatch",
+    "FoodNutritionMatchType",
+    "FoodNutritionMatchUpdate",
+    "IngredientNutritionBreakdown",
+    "IngredientNutritionStatus",
+    "RecipeNutritionCalculateRequest",
+    "RecipeNutritionCalculation",
     "IngredientConfidence",
     "IngredientFoodAlias",
     "IngredientFoodAliasCreate",

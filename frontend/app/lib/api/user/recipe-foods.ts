@@ -1,5 +1,11 @@
 import { BaseCRUDAPI } from "../base/base-clients";
-import type { IngredientFoodCreate, IngredientFoodOut } from "~/lib/api/types/recipe";
+import type {
+  FdcSearchResult,
+  FoodNutritionMatch,
+  FoodNutritionMatchUpdate,
+  IngredientFoodCreate,
+  IngredientFoodOut,
+} from "~/lib/api/types/recipe";
 
 const prefix = "/api";
 
@@ -8,6 +14,8 @@ const routes = {
   foodsFood: (tag: string) => `${prefix}/foods/${tag}`,
   foodsEmpty: `${prefix}/foods/empty`,
   merge: `${prefix}/foods/merge`,
+  nutritionSearch: `${prefix}/foods/nutrition/search`,
+  foodsFoodNutrition: (id: string) => `${prefix}/foods/${id}/nutrition`,
 };
 
 export class FoodAPI extends BaseCRUDAPI<IngredientFoodCreate, IngredientFoodOut> {
@@ -20,5 +28,17 @@ export class FoodAPI extends BaseCRUDAPI<IngredientFoodCreate, IngredientFoodOut
 
   merge(fromId: string, toId: string) {
     return this.requests.put<IngredientFoodOut>(routes.merge, { fromFood: fromId, toFood: toId });
+  }
+
+  searchNutrition(query: string, genericOnly = false) {
+    return this.requests.get<FdcSearchResult[]>(routes.nutritionSearch, { query, genericOnly });
+  }
+
+  getNutritionMatch(foodId: string) {
+    return this.requests.get<FoodNutritionMatch>(routes.foodsFoodNutrition(foodId));
+  }
+
+  setNutritionMatch(foodId: string, data: FoodNutritionMatchUpdate) {
+    return this.requests.put<FoodNutritionMatch, FoodNutritionMatchUpdate>(routes.foodsFoodNutrition(foodId), data);
   }
 }

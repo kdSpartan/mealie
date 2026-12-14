@@ -89,6 +89,15 @@ Set `HOST_IP` to an empty string to trust no forwarding proxies.
 | SMTP_USER<super>[&dagger;][secrets]</super>     |  None   | Optional; must be set together with SMTP_PASSWORD |
 | SMTP_PASSWORD<super>[&dagger;][secrets]</super> |  None   | Optional; must be set together with SMTP_USER     |
 
+### Nutrition Calculation
+
+Recipes can calculate their nutrition facts from their parsed ingredients using [USDA FoodData Central](https://fdc.nal.usda.gov/). In the recipe editor, open the Nutrition card and choose "Calculate from ingredients". Each food is matched to a USDA food once and the match is stored on the food (in its extras), so fixing a match applies to every recipe that uses it.
+
+| Variables         |              Default              | Description                                                                   |
+| ----------------- | :-------------------------------: | ----------------------------------------------------------------------------- |
+| USDA_FDC_API_KEY  |               None                | Free API key from <https://api.data.gov/signup/>. Enables the calculator.      |
+| USDA_FDC_BASE_URL | `https://api.nal.usda.gov/fdc/v1` | Only change this if you proxy or mirror the API                               |
+
 ### Webworker
 
 Changing the webworker settings may cause unforeseen memory leak issues with Mealie. It's best to leave these at the defaults unless you begin to experience issues with multiple users. Exercise caution when changing these settings

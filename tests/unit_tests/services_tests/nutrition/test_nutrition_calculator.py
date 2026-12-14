@@ -1,0 +1,126 @@
+import pytest
+
+from mealie.schema.recipe.recipe_ingredient import IngredientUnitCreate
+from mealie.schema.recipe.recipe_nutrition_calculation import FdcFoodData, IngredientNutritionStatus
+from mealie.services.nutrition.calculator import NutritionTotals, ingredient_grams, score_match
+from mealie.services.nutrition.usda_client import parse_food, parse_nutrients, parse_portions
+from tests.utils.usda_fixtures import FOODS
+
+
+@pytest.fixture
+def flour() -> FdcFoodData:
+    return parse_food(FOODS[169761])
+
+
+@pytest.fixture
+def egg() -> FdcFoodData:
+    return parse_food(FOODS[171287])
+
+
+@pytest.fixture
+def butter() -> FdcFoodData:
+    return parse_food(FOODS[173410])
+
+
+def unit(name: str, **kwargs) -> IngredientUnitCreate:
+    return IngredientUnitCreate(name=name, **kwargs)
+
+
+def test_parse_nutrients_uses_kcal_and_sums_unsaturated_fat(flour: FdcFoodData):
+    assert flour.nutrients["calories"] == 364
+    assert flour.nutrients["sodium_content"] == 2
+    assert flour.nutrients["unsaturated_fat_content"] == pytest.approx(0.5)
+    assert "_monounsaturated_fat" not in flour.nutrients
+
+
+def test_parse_nutrients_converts_units():
+    nutrients = parse_nutrients(
+        [
+            {"nutrient": {"number": "307", "unitName": "g"}, "amount": 0.5},
+            {"nutrient": {"number": "208", "unitName": "kJ"}, "amount": 418.4},
+        ]
+    )
+    assert nutrients["sodium_content"] == 500
+    assert "calories" not in nutrients  # kJ under 208 is skipped rather than mislabeled
+
+
+def test_parse_portions_for_survey_and_branded_foods():
+    survey = parse_portions({"foodPortions": [{"portionDescription": "1/2 cup", "gramWeight": 60}]})
+    assert survey[0].name == "cup" and survey[0].amount == 0.5 and survey[0].grams == 60
+
+    branded = parse_portions({"servingSize": 30, "servingSizeUnit": "g", "householdServingFullText": "2 Tbsp"})
+    assert branded[0].name == "Tbsp" and branded[0].amount == 2 and branded[0].grams == 30
+
+
+def test_mass_units(flour: FdcFoodData):
+    result = ingredient_grams(250, unit("gram", abbreviation="g"), flour)
+    assert result.grams == 250 and result.status == IngredientNutritionStatus.ok
+
+    result = ingredient_grams(1, unit("pound", abbreviation="lb"), flour)
+    assert result.grams == pytest.approx(453.6, abs=0.1)
+
+
+def test_volume_uses_usda_portion_density(flour: FdcFoodData):
+    result = ingredient_grams(2, unit("cup"), flour)
+    assert result.grams == pytest.approx(250)
+    assert result.status == IngredientNutritionStatus.ok
+
+    result = ingredient_grams(1, unit("tablespoon", abbreviation="tbsp"), flour)
+    assert result.grams == pytest.approx(125 / 16, rel=0.01)
+
+
+def test_standardized_unit(butter: FdcFoodData):
+    # a "half cup" unit standardized as 0.5 cup should use butter's cup density from its tbsp portion
+    result = ingredient_grams(1, unit("half cup", standard_quantity=0.5, standard_unit="cup"), butter)
+    assert result.grams == pytest.approx(14.2 * 8, rel=0.01)
+
+
+def test_descriptive_unit_matches_portion(butter: FdcFoodData):
+    result = ingredient_grams(2, unit("stick", plural_name="sticks"), butter)
+    assert result.grams == 226
+    assert result.status == IngredientNutritionStatus.ok
+
+
+def test_count_without_unit_prefers_medium(egg: FdcFoodData):
+    result = ingredient_grams(2, None, egg)
+    assert result.grams == 88
+    assert result.status == IngredientNutritionStatus.estimated
+    assert "medium" in (result.note or "")
+
+
+def test_unit_size_word_matches_portion(egg: FdcFoodData):
+    result = ingredient_grams(3, unit("large"), egg)
+    assert result.grams == 150
+
+
+def test_volume_without_density_falls_back_to_water(egg: FdcFoodData):
+    food = FdcFoodData(fdc_id=1, description="Vanilla extract", nutrients={"calories": 288})
+    result = ingredient_grams(1, unit("teaspoon", abbreviation="tsp"), food)
+    assert result.grams == pytest.approx(4.93, abs=0.01)
+    assert result.status == IngredientNutritionStatus.estimated
+
+
+def test_unknown_unit_and_missing_quantity(flour: FdcFoodData):
+    assert ingredient_grams(1, unit("handful"), flour).status == IngredientNutritionStatus.unknown_unit
+    assert ingredient_grams(0, unit("cup"), flour).status == IngredientNutritionStatus.no_quantity
+    assert ingredient_grams(None, None, flour).status == IngredientNutritionStatus.no_quantity
+
+
+def test_totals_per_serving(flour: FdcFoodData, egg: FdcFoodData):
+    totals = NutritionTotals()
+    assert totals.add(flour, 250) == pytest.approx(910)
+    totals.add(egg, 100)
+    nutrition = totals.per_serving(4)
+
+    assert nutrition.calories == str(round((910 + 143) / 4))
+    assert nutrition.protein_content == str(round((10.33 * 2.5 + 12.56) / 4, 1))
+    assert nutrition.cholesterol_content == "93"
+    assert nutrition.trans_fat_content is None  # neither food reports it, so leave it blank rather than 0
+
+
+def test_score_match_prefers_plain_ingredient():
+    good = score_match("egg", "Egg, whole, raw, fresh")
+    assert good > score_match("egg", "Egg substitute, powder, with added flavors, fortified")
+    assert good > score_match("egg", "Babyfood, cereal, egg yolks and bacon")
+    assert score_match("all-purpose flour", "Wheat flour, white, all-purpose, enriched, bleached") >= 6
+    assert score_match("flour", "Babyfood, cereal, mixed, with bananas, dry") < 6

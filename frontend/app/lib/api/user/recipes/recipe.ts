@@ -19,6 +19,8 @@ import type {
   RecipeTimelineEventIn,
   RecipeTimelineEventOut,
   RecipeTimelineEventUpdate,
+  RecipeNutritionCalculateRequest,
+  RecipeNutritionCalculation,
 } from "~/lib/api/types/recipe";
 import type { SSEDataEventDone, SSEDataEventMessage } from "~/lib/api/types/response";
 import type { ApiRequestInstance, PaginationData, RequestResponse } from "~/lib/api/types/non-generated";
@@ -38,6 +40,7 @@ const prefix = "/api";
 const routes = {
   recipesCreate: `${prefix}/recipes/create`,
   recipesBase: `${prefix}/recipes`,
+  recipesNutritionCalculate: `${prefix}/recipes/nutrition/calculate`,
   recipesSuggestions: `${prefix}/recipes/suggestions`,
   recipesTestScrapeUrl: `${prefix}/recipes/test-scrape-url`,
   recipesCreateUrl: `${prefix}/recipes/create/url/stream`,
@@ -99,6 +102,11 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
 
     this.comments = new CommentsApi(requests);
     this.share = new RecipeShareApi(requests);
+  }
+
+  /** Calculates per-serving nutrition from (possibly unsaved) ingredients using USDA FoodData Central */
+  async calculateNutrition(payload: RecipeNutritionCalculateRequest) {
+    return await this.requests.post<RecipeNutritionCalculation>(routes.recipesNutritionCalculate, payload);
   }
 
   getPdfUrl(recipeSlug: string) {

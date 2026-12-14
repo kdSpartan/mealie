@@ -65,6 +65,8 @@ foods_empty = "/api/foods/empty"
 """`/api/foods/empty`"""
 foods_merge = "/api/foods/merge"
 """`/api/foods/merge`"""
+foods_nutrition_search = "/api/foods/nutrition/search"
+"""`/api/foods/nutrition/search`"""
 groups_ai_providers_prompts = "/api/groups/ai-providers/prompts"
 """`/api/groups/ai-providers/prompts`"""
 groups_ai_providers_providers = "/api/groups/ai-providers/providers"
@@ -195,6 +197,8 @@ recipes_create_zip = "/api/recipes/create/zip"
 """`/api/recipes/create/zip`"""
 recipes_exports = "/api/recipes/exports"
 """`/api/recipes/exports`"""
+recipes_nutrition_calculate = "/api/recipes/nutrition/calculate"
+"""`/api/recipes/nutrition/calculate`"""
 recipes_suggestions = "/api/recipes/suggestions"
 """`/api/recipes/suggestions`"""
 recipes_test_scrape_url = "/api/recipes/test-scrape-url"
@@ -370,6 +374,11 @@ def explore_groups_group_slug_recipes_suggestions(group_slug):
 def foods_item_id(item_id):
     """`/api/foods/{item_id}`"""
     return f"{prefix}/foods/{item_id}"
+
+
+def foods_item_id_nutrition(item_id):
+    """`/api/foods/{item_id}/nutrition`"""
+    return f"{prefix}/foods/{item_id}/nutrition"
 
 
 def groups_ai_providers_prompts_prompt_name(prompt_name):
@@ -605,6 +614,11 @@ def recipes_slug_image(slug):
 def recipes_slug_last_made(slug):
     """`/api/recipes/{slug}/last-made`"""
     return f"{prefix}/recipes/{slug}/last-made"
+
+
+def recipes_slug_nutrition(slug):
+    """`/api/recipes/{slug}/nutrition`"""
+    return f"{prefix}/recipes/{slug}/nutrition"
 
 
 def recipes_timeline_events_item_id(item_id):

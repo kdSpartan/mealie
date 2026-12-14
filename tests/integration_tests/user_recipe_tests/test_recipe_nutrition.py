@@ -1,0 +1,157 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from mealie.core.config import get_app_settings
+from mealie.services.nutrition.usda_client import UsdaFoodDataClient
+from tests.utils import api_routes
+from tests.utils.factories import random_string
+from tests.utils.fixture_schemas import TestUser
+from tests.utils.usda_fixtures import FakeUsda
+
+CALCULATE = "/api/recipes/nutrition/calculate"
+
+
+@pytest.fixture
+def usda(monkeypatch: pytest.MonkeyPatch) -> FakeUsda:
+    fake = FakeUsda()
+    monkeypatch.setattr(get_app_settings(), "USDA_FDC_API_KEY", "test-key")
+    fake.install(monkeypatch, UsdaFoodDataClient)
+    return fake
+
+
+def create_food(api_client: TestClient, user: TestUser, name: str) -> dict:
+    response = api_client.post(api_routes.foods, json={"name": name}, headers=user.token)
+    assert response.status_code == 201
+    return response.json()
+
+
+def create_unit(api_client: TestClient, user: TestUser, abbreviation: str) -> dict:
+    payload = {"name": random_string(), "abbreviation": abbreviation}
+    response = api_client.post(api_routes.units, json=payload, headers=user.token)
+    assert response.status_code == 201
+    return response.json()
+
+
+@pytest.fixture
+def unique_user(unique_user_fn_scoped: TestUser) -> TestUser:
+    """A fresh group per test, so each can create foods with plain names like flour"""
+    return unique_user_fn_scoped
+
+
+@pytest.fixture
+def ingredients(api_client: TestClient, unique_user: TestUser) -> list[dict]:
+    flour = create_food(api_client, unique_user, "all-purpose flour")
+    egg = create_food(api_client, unique_user, "eggs")
+    water = create_food(api_client, unique_user, "water")
+    cup = create_unit(api_client, unique_user, "cup")
+
+    return [
+        {"quantity": 2, "unit": cup, "food": flour, "note": ""},
+        {"quantity": 2, "unit": None, "food": egg, "note": ""},
+        {"quantity": 1, "unit": cup, "food": water, "note": ""},
+        {"quantity": 0, "unit": None, "food": None, "note": "salt to taste"},
+    ]
+
+
+def test_calculate_requires_api_key(api_client: TestClient, unique_user: TestUser, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(get_app_settings(), "USDA_FDC_API_KEY", None)
+    response = api_client.post(CALCULATE, json={"recipeIngredient": [], "recipeServings": 1}, headers=unique_user.token)
+    assert response.status_code == 503
+
+
+def test_calculate_auto_matches_and_caches(
+    api_client: TestClient, unique_user: TestUser, usda: FakeUsda, ingredients: list[dict]
+):
+    body = {"recipeIngredient": ingredients, "recipeServings": 4}
+    response = api_client.post(CALCULATE, json=body, headers=unique_user.token)
+    assert response.status_code == 200, response.text
+    data = response.json()
+
+    flour, egg, water, salt = data["ingredients"]
+    assert flour["status"] == "ok" and flour["grams"] == 250 and flour["matchType"] == "auto"
+    assert flour["fdcDescription"].startswith("Wheat flour")
+    assert egg["status"] == "estimated" and egg["grams"] == 88
+    assert water["status"] == "no_match"
+    assert salt["status"] == "no_food"
+
+    expected_calories = round((364 * 2.5 + 143 * 0.88) / 4)
+    assert data["nutrition"]["calories"] == str(expected_calories)
+    assert data["servings"] == 4
+
+    # the match is cached on the food, so a second calculation doesn't search USDA again for it
+    stored = api_client.get(api_routes.foods_item_id(ingredients[0]["food"]["id"]), headers=unique_user.token).json()
+    assert stored["extras"]["fdc_id"] == "169761"
+    assert stored["extras"]["fdc_match"] == "auto"
+
+    searches_before = usda.count("/foods/search")
+    response = api_client.post(CALCULATE, json=body, headers=unique_user.token)
+    assert response.status_code == 200
+    # only "water", which still has no match, is searched again
+    assert usda.count("/foods/search") == searches_before + 1
+
+
+def test_manual_match_ignore_and_clear(
+    api_client: TestClient, unique_user: TestUser, usda: FakeUsda, ingredients: list[dict]
+):
+    water_id = ingredients[2]["food"]["id"]
+    egg_id = ingredients[1]["food"]["id"]
+    route = f"/api/foods/{water_id}/nutrition"
+
+    response = api_client.put(route, json={"ignore": True}, headers=unique_user.token)
+    assert response.status_code == 200, response.text
+    assert response.json()["matchType"] == "ignored"
+
+    # pick butter for the egg by hand
+    response = api_client.put(f"/api/foods/{egg_id}/nutrition", json={"fdcId": 173410}, headers=unique_user.token)
+    assert response.status_code == 200
+    assert response.json()["foodData"]["description"] == "Butter, salted"
+
+    body = {"recipeIngredient": ingredients, "recipeServings": 1}
+    data = api_client.post(CALCULATE, json=body, headers=unique_user.token).json()
+    assert data["ingredients"][2]["status"] == "ignored"
+    assert data["ingredients"][1]["matchType"] == "manual"
+    assert data["ingredients"][1]["fdcDescription"] == "Butter, salted"
+
+    response = api_client.get(route, headers=unique_user.token)
+    assert response.json()["matchType"] == "ignored"
+
+    # clearing lets it be matched automatically again
+    response = api_client.put(route, json={}, headers=unique_user.token)
+    assert response.json()["matchType"] is None
+    food = api_client.get(api_routes.foods_item_id(water_id), headers=unique_user.token).json()
+    assert "fdc_match" not in food["extras"]
+
+    response = api_client.put(f"/api/foods/{egg_id}/nutrition", json={"fdcId": 424242}, headers=unique_user.token)
+    assert response.status_code == 404
+
+
+def test_search(api_client: TestClient, unique_user: TestUser, usda: FakeUsda):
+    response = api_client.get("/api/foods/nutrition/search", params={"query": "egg"}, headers=unique_user.token)
+    assert response.status_code == 200
+    results = response.json()
+    assert results[0]["fdcId"] == 171287
+    assert results[0]["caloriesPer100g"] == 143
+    assert "Branded" in usda.calls[-1][1]["dataType"]
+
+
+def test_calculate_and_save_for_recipe(
+    api_client: TestClient, unique_user: TestUser, usda: FakeUsda, ingredients: list[dict]
+):
+    slug = api_client.post(api_routes.recipes, json={"name": random_string()}, headers=unique_user.token).json()
+    recipe = api_client.get(api_routes.recipes_slug(slug), headers=unique_user.token).json()
+    recipe["recipeIngredient"] = ingredients
+    recipe["recipeServings"] = 2
+    assert api_client.put(api_routes.recipes_slug(slug), json=recipe, headers=unique_user.token).status_code == 200
+
+    response = api_client.post(f"/api/recipes/{slug}/nutrition", params={"save": True}, headers=unique_user.token)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["saved"] is True
+
+    recipe = api_client.get(api_routes.recipes_slug(slug), headers=unique_user.token).json()
+    assert recipe["nutrition"]["calories"] == data["nutrition"]["calories"]
+    assert recipe["nutrition"]["proteinContent"] == data["nutrition"]["proteinContent"]
+    assert len(recipe["recipeIngredient"]) == 4  # saving nutrition must not touch anything else
+
+    response = api_client.post("/api/recipes/does-not-exist/nutrition", headers=unique_user.token)
+    assert response.status_code == 404

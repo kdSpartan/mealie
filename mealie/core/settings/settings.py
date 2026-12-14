@@ -388,6 +388,20 @@ class AppSettings(AppLoggingSettings):
         return FeatureDetails(enabled=not missing_values, description=description)
 
     # ===============================================
+    # USDA FoodData Central (recipe nutrition calculation)
+
+    USDA_FDC_API_KEY: MaskedNoneString = None
+    """
+    API key for USDA FoodData Central (free at https://api.data.gov/signup/).
+    When set, recipes can calculate their nutrition facts from their ingredients.
+    """
+    USDA_FDC_BASE_URL: str = "https://api.nal.usda.gov/fdc/v1"
+
+    @property
+    def USDA_FDC_ENABLED(self) -> bool:
+        return bool(self.USDA_FDC_API_KEY)
+
+    # ===============================================
     # LDAP Configuration
 
     LDAP_AUTH_ENABLED: bool = False

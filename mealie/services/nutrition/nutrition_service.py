@@ -1,0 +1,237 @@
+"""
+Calculates a recipe's nutrition facts from its parsed ingredients using USDA FoodData Central.
+
+Each Mealie food is linked to one USDA food. The link and the USDA data it needs are cached in the
+food's extras, so a food is only looked up once and a fix made on one recipe applies to every recipe.
+"""
+
+import json
+
+from pydantic import UUID4, ValidationError
+
+from mealie.repos.repository_factory import AllRepositories
+from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientFoodSave, RecipeIngredient
+from mealie.schema.recipe.recipe_nutrition_calculation import (
+    FdcFoodData,
+    FdcSearchResult,
+    FoodNutritionMatch,
+    FoodNutritionMatchType,
+    FoodNutritionMatchUpdate,
+    IngredientNutritionBreakdown,
+    IngredientNutritionStatus,
+    RecipeNutritionCalculation,
+)
+from mealie.services._base_service import BaseService
+
+from .calculator import NutritionTotals, ingredient_grams, score_match
+from .usda_client import DATA_TYPES_ALL, DATA_TYPES_GENERIC, UsdaApiError, UsdaFoodDataClient, parse_search_result
+
+EXTRA_MATCH = "fdc_match"
+EXTRA_ID = "fdc_id"
+EXTRA_DESCRIPTION = "fdc_description"
+EXTRA_DATA = "fdc_data"
+EXTRA_KEYS = (EXTRA_MATCH, EXTRA_ID, EXTRA_DESCRIPTION, EXTRA_DATA)
+
+MIN_AUTO_MATCH_SCORE = 6.0
+"""Below this, an automatic match is more likely wrong than right, so we leave the food unmatched"""
+
+
+class NutritionNotConfigured(Exception):
+    pass
+
+
+class FoodNutritionService(BaseService):
+    def __init__(self, repos: AllRepositories, client: UsdaFoodDataClient | None = None) -> None:
+        super().__init__()
+        self.repos = repos
+        if client is None and self.settings.USDA_FDC_API_KEY:
+            client = UsdaFoodDataClient(self.settings.USDA_FDC_API_KEY, self.settings.USDA_FDC_BASE_URL)
+        self._client = client
+
+    @property
+    def client(self) -> UsdaFoodDataClient:
+        if self._client is None:
+            raise NutritionNotConfigured(
+                "Nutrition calculation needs a USDA FoodData Central API key in the USDA_FDC_API_KEY setting"
+            )
+        return self._client
+
+    # ==================================================================================================
+    # Food <-> USDA links
+
+    @staticmethod
+    def read_match(food: IngredientFoodOut) -> tuple[FoodNutritionMatchType | None, FdcFoodData | None]:
+        extras = food.extras or {}
+        raw_match = extras.get(EXTRA_MATCH)
+        match_type: FoodNutritionMatchType | None = None
+        if raw_match in FoodNutritionMatchType.__members__.values():
+            match_type = FoodNutritionMatchType(raw_match)
+
+        data = None
+        if raw := extras.get(EXTRA_DATA):
+            try:
+                data = FdcFoodData.model_validate(json.loads(raw))
+            except ValueError, ValidationError:
+                data = None
+
+        if match_type in (FoodNutritionMatchType.auto, FoodNutritionMatchType.manual) and data is None:
+            # the cache is unreadable; treat it as unmatched so it gets looked up again
+            match_type = None
+        return match_type, data
+
+    def _save_match(
+        self, food: IngredientFoodOut, match_type: FoodNutritionMatchType | None, data: FdcFoodData | None
+    ) -> IngredientFoodOut:
+        extras = {k: v for k, v in (food.extras or {}).items() if k not in EXTRA_KEYS}
+        if match_type:
+            extras[EXTRA_MATCH] = match_type.value
+        if data:
+            extras[EXTRA_ID] = str(data.fdc_id)
+            extras[EXTRA_DESCRIPTION] = data.description
+            extras[EXTRA_DATA] = data.model_dump_json()
+
+        # mirror the foods PUT route: a full save model, so relations like aliases are kept as they are
+        data = IngredientFoodSave.model_validate(
+            {**food.model_dump(), "extras": extras, "group_id": self.repos.ingredient_foods.group_id}
+        )
+        updated = self.repos.ingredient_foods.update(food.id, data)
+        food.extras = updated.extras
+        return updated
+
+    def food_match(self, food: IngredientFoodOut) -> FoodNutritionMatch:
+        match_type, data = self.read_match(food)
+        return FoodNutritionMatch(food_id=food.id, food_name=food.name, match_type=match_type, food_data=data)
+
+    async def search(self, query: str, generic_only: bool = False) -> list[FdcSearchResult]:
+        foods = await self.client.search(query, DATA_TYPES_GENERIC if generic_only else DATA_TYPES_ALL)
+        return [parse_search_result(food) for food in foods]
+
+    async def auto_match(self, food: IngredientFoodOut) -> FdcFoodData | None:
+        """Searches USDA for the food's name and links the best generic result, if it's good enough"""
+
+        results = await self.client.search(food.name, DATA_TYPES_GENERIC)
+        best: tuple[float, int, dict] | None = None
+        for rank, result in enumerate(results):
+            # USDA's own ranking is a decent tie-breaker, so earlier results get a small bonus
+            score = score_match(food.name, str(result.get("description") or "")) - rank * 0.05
+            if best is None or score > best[0]:
+                best = (score, rank, result)
+
+        if best is None or best[0] < MIN_AUTO_MATCH_SCORE:
+            return None
+
+        data = await self.client.get_food(int(best[2]["fdcId"]))
+        if data:
+            self._save_match(food, FoodNutritionMatchType.auto, data)
+        return data
+
+    async def set_match(self, food_id: UUID4, update: FoodNutritionMatchUpdate) -> FoodNutritionMatch:
+        food = self.repos.ingredient_foods.get_one(food_id)
+        if food is None:
+            raise LookupError("Food not found")
+
+        if update.ignore:
+            food = self._save_match(food, FoodNutritionMatchType.ignored, None)
+        elif update.fdc_id is None:
+            food = self._save_match(food, None, None)
+        else:
+            data = await self.client.get_food(update.fdc_id)
+            if data is None:
+                raise LookupError(f"USDA food {update.fdc_id} not found")
+            food = self._save_match(food, FoodNutritionMatchType.manual, data)
+
+        return self.food_match(food)
+
+    # ==================================================================================================
+    # Recipe calculation
+
+    async def _ingredient_breakdown(
+        self, ingredient: RecipeIngredient, totals: NutritionTotals, looked_up: dict[UUID4, IngredientFoodOut]
+    ) -> IngredientNutritionBreakdown:
+        breakdown = IngredientNutritionBreakdown(
+            reference_id=ingredient.reference_id,
+            display=ingredient.display,
+            status=IngredientNutritionStatus.ok,
+        )
+
+        if ingredient.referenced_recipe:
+            breakdown.status = IngredientNutritionStatus.recipe_reference
+            breakdown.note = "Linked recipes aren't counted yet"
+            return breakdown
+
+        if not ingredient.food or not getattr(ingredient.food, "id", None):
+            breakdown.status = IngredientNutritionStatus.no_food
+            breakdown.note = "Parse this ingredient so it's linked to a food"
+            return breakdown
+
+        food_id = ingredient.food.id  # type: ignore[union-attr]
+        if food_id in looked_up:
+            food = looked_up[food_id]
+        else:
+            loaded = self.repos.ingredient_foods.get_one(food_id)
+            if loaded is None:
+                breakdown.status = IngredientNutritionStatus.no_food
+                return breakdown
+            food = loaded
+
+        breakdown.food_id = food.id
+        breakdown.food_name = food.name
+
+        match_type, data = self.read_match(food)
+        if match_type is None and food_id not in looked_up:
+            data = await self.auto_match(food)
+            match_type = FoodNutritionMatchType.auto if data else None
+        looked_up[food_id] = food
+
+        breakdown.match_type = match_type
+        if match_type == FoodNutritionMatchType.ignored:
+            breakdown.status = IngredientNutritionStatus.ignored
+            breakdown.note = "Marked as not counted"
+            return breakdown
+        if data is None:
+            breakdown.status = IngredientNutritionStatus.no_match
+            breakdown.note = "No USDA match found, choose one"
+            return breakdown
+
+        breakdown.fdc_id = data.fdc_id
+        breakdown.fdc_description = data.description
+
+        grams = ingredient_grams(ingredient.quantity, ingredient.unit, data)  # type: ignore[arg-type]
+        breakdown.status = grams.status
+        breakdown.note = grams.note
+        if grams.grams is not None:
+            breakdown.grams = round(grams.grams, 1)
+            calories = totals.add(data, grams.grams)
+            breakdown.calories = round(calories) if calories is not None else None
+        return breakdown
+
+    async def calculate(self, ingredients: list[RecipeIngredient], servings: float) -> RecipeNutritionCalculation:
+        # fail fast with a clear message rather than a breakdown full of "no match"
+        _ = self.client
+
+        totals = NutritionTotals()
+        looked_up: dict[UUID4, IngredientFoodOut] = {}
+        breakdown: list[IngredientNutritionBreakdown] = []
+
+        for ingredient in ingredients:
+            try:
+                breakdown.append(await self._ingredient_breakdown(ingredient, totals, looked_up))
+            except UsdaApiError:
+                raise
+            except Exception as e:
+                self.logger.exception(e)
+                breakdown.append(
+                    IngredientNutritionBreakdown(
+                        reference_id=ingredient.reference_id,
+                        display=ingredient.display,
+                        status=IngredientNutritionStatus.error,
+                        note="Something went wrong with this ingredient",
+                    )
+                )
+
+        servings = servings if servings and servings > 0 else 1
+        return RecipeNutritionCalculation(
+            nutrition=totals.per_serving(servings),
+            servings=servings,
+            ingredients=breakdown,
+        )
