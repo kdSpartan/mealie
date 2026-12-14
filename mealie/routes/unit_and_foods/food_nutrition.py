@@ -12,6 +12,7 @@ from mealie.schema.recipe.recipe_nutrition_calculation import (
     FdcSearchResult,
     FoodNutritionMatch,
     FoodNutritionMatchUpdate,
+    FoodNutritionPortionsUpdate,
 )
 from mealie.services.nutrition.nutrition_service import FoodNutritionService, NutritionNotConfigured
 from mealie.services.nutrition.usda_client import UsdaApiError
@@ -56,3 +57,18 @@ class FoodNutritionController(BaseUserController):
             raise not_found(str(e)) from e
         except (NutritionNotConfigured, UsdaApiError) as e:
             raise nutrition_http_error(e) from e
+
+    @router.put(
+        "/{item_id}/nutrition/portions",
+        response_model=FoodNutritionMatch,
+        dependencies=[require(Perm.GROUP_ORGANIZE)],
+    )
+    def set_portions(self, item_id: UUID4, data: FoodNutritionPortionsUpdate):
+        """
+        Sets the household's own weights for a food, such as "each" = 150 g or "clove" = 5 g.
+        They are used before USDA's portions, and are kept if the USDA match changes.
+        """
+        try:
+            return self.nutrition.set_custom_portions(item_id, data.portions)
+        except LookupError as e:
+            raise not_found(str(e)) from e

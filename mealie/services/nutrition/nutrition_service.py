@@ -13,6 +13,7 @@ from mealie.repos.repository_factory import AllRepositories
 from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientFoodSave, RecipeIngredient
 from mealie.schema.recipe.recipe_nutrition_calculation import (
     FdcFoodData,
+    FdcPortion,
     FdcSearchResult,
     FoodNutritionMatch,
     FoodNutritionMatchType,
@@ -31,6 +32,8 @@ EXTRA_ID = "fdc_id"
 EXTRA_DESCRIPTION = "fdc_description"
 EXTRA_DATA = "fdc_data"
 EXTRA_KEYS = (EXTRA_MATCH, EXTRA_ID, EXTRA_DESCRIPTION, EXTRA_DATA)
+EXTRA_PORTIONS = "nutrition_portions"
+"""The household's own weights for a food; kept when the USDA match changes"""
 
 MIN_AUTO_MATCH_SCORE = 6.0
 """Below this, an automatic match is more likely wrong than right, so we leave the food unmatched"""
@@ -79,6 +82,36 @@ class FoodNutritionService(BaseService):
             match_type = None
         return match_type, data
 
+    @staticmethod
+    def read_custom_portions(food: IngredientFoodOut) -> list[FdcPortion]:
+        raw = (food.extras or {}).get(EXTRA_PORTIONS)
+        if not raw:
+            return []
+        try:
+            return [FdcPortion.model_validate(p) for p in json.loads(raw)]
+        except ValueError, ValidationError, TypeError:
+            return []
+
+    def _save_extras(self, food: IngredientFoodOut, extras: dict) -> IngredientFoodOut:
+        # mirror the foods PUT route: a full save model, so relations like aliases are kept as they are
+        save_data = IngredientFoodSave.model_validate(
+            {**food.model_dump(), "extras": extras, "group_id": self.repos.ingredient_foods.group_id}
+        )
+        updated = self.repos.ingredient_foods.update(food.id, save_data)
+        food.extras = updated.extras
+        return updated
+
+    def set_custom_portions(self, food_id: UUID4, portions: list[FdcPortion]) -> FoodNutritionMatch:
+        food = self.repos.ingredient_foods.get_one(food_id)
+        if food is None:
+            raise LookupError("Food not found")
+
+        extras = {k: v for k, v in (food.extras or {}).items() if k != EXTRA_PORTIONS}
+        cleaned = [p for p in portions if p.grams > 0 and (p.amount or 0) > 0]
+        if cleaned:
+            extras[EXTRA_PORTIONS] = json.dumps([p.model_dump() for p in cleaned])
+        return self.food_match(self._save_extras(food, extras))
+
     def _save_match(
         self, food: IngredientFoodOut, match_type: FoodNutritionMatchType | None, data: FdcFoodData | None
     ) -> IngredientFoodOut:
@@ -90,21 +123,36 @@ class FoodNutritionService(BaseService):
             extras[EXTRA_DESCRIPTION] = data.description
             extras[EXTRA_DATA] = data.model_dump_json()
 
-        # mirror the foods PUT route: a full save model, so relations like aliases are kept as they are
-        save_data = IngredientFoodSave.model_validate(
-            {**food.model_dump(), "extras": extras, "group_id": self.repos.ingredient_foods.group_id}
-        )
-        updated = self.repos.ingredient_foods.update(food.id, save_data)
-        food.extras = updated.extras
-        return updated
+        return self._save_extras(food, extras)
 
     def food_match(self, food: IngredientFoodOut) -> FoodNutritionMatch:
         match_type, data = self.read_match(food)
-        return FoodNutritionMatch(food_id=food.id, food_name=food.name, match_type=match_type, food_data=data)
+        return FoodNutritionMatch(
+            food_id=food.id,
+            food_name=food.name,
+            match_type=match_type,
+            food_data=data,
+            custom_portions=self.read_custom_portions(food),
+        )
 
     async def search(self, query: str, generic_only: bool = False) -> list[FdcSearchResult]:
-        foods = await self.client.search(query, DATA_TYPES_GENERIC if generic_only else DATA_TYPES_ALL)
-        return [parse_search_result(food) for food in foods]
+        if generic_only:
+            foods = await self.client.search(query, DATA_TYPES_GENERIC)
+        else:
+            try:
+                foods = await self.client.search(query, DATA_TYPES_ALL)
+            except UsdaApiError as e:
+                # branded/survey data is a bonus; don't let a problem with it hide the generic foods
+                self.logger.warning(f"USDA search across all data types failed, retrying generic foods only: {e}")
+                foods = await self.client.search(query, DATA_TYPES_GENERIC)
+
+        results = [parse_search_result(food) for food in foods]
+        # put the generic, best-scoring foods first; USDA ranks long branded names surprisingly high
+        ranked = sorted(
+            enumerate(results),
+            key=lambda pair: (-score_match(query, pair[1].description, pair[1].data_type), pair[0]),
+        )
+        return [result for _, result in ranked]
 
     async def auto_match(self, food: IngredientFoodOut) -> FdcFoodData | None:
         """Searches USDA for the food's name and links the best generic result, if it's good enough"""
@@ -113,7 +161,8 @@ class FoodNutritionService(BaseService):
         best: tuple[float, int, dict] | None = None
         for rank, result in enumerate(results):
             # USDA's own ranking is a decent tie-breaker, so earlier results get a small bonus
-            score = score_match(food.name, str(result.get("description") or "")) - rank * 0.05
+            description = str(result.get("description") or "")
+            score = score_match(food.name, description, result.get("dataType")) - rank * 0.05
             if best is None or score > best[0]:
                 best = (score, rank, result)
 
@@ -179,6 +228,7 @@ class FoodNutritionService(BaseService):
 
         breakdown.food_id = food.id
         breakdown.food_name = food.name
+        breakdown.unit_name = ingredient.unit.name if ingredient.unit else None
 
         match_type, data = self.read_match(food)
         if match_type is None and food_id not in looked_up:
@@ -199,7 +249,14 @@ class FoodNutritionService(BaseService):
         breakdown.fdc_id = data.fdc_id
         breakdown.fdc_description = data.description
 
-        grams = ingredient_grams(ingredient.quantity, ingredient.unit, data)  # type: ignore[arg-type]
+        text = " ".join(t for t in (ingredient.note, ingredient.original_text) if t)
+        grams = ingredient_grams(
+            ingredient.quantity,
+            ingredient.unit,  # type: ignore[arg-type]
+            data,
+            custom_portions=self.read_custom_portions(food),
+            note=text,
+        )
         breakdown.status = grams.status
         breakdown.note = grams.note
         if grams.grams is not None:

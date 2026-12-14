@@ -50,6 +50,12 @@ class FoodNutritionMatch(MealieOutModel):
     food_name: str
     match_type: FoodNutritionMatchType | None = None
     food_data: FdcFoodData | None = None
+    custom_portions: list[FdcPortion] = []
+    """The household's own weights for this food (e.g. "each" = 150 g), used before USDA's"""
+
+
+class FoodNutritionPortionsUpdate(MealieModel):
+    portions: list[FdcPortion] = []
 
 
 class FoodNutritionMatchUpdate(MealieModel):
@@ -79,6 +85,7 @@ class IngredientNutritionBreakdown(MealieOutModel):
     display: str = ""
     food_id: UUID4 | None = None
     food_name: str | None = None
+    unit_name: str | None = None
     match_type: FoodNutritionMatchType | None = None
     fdc_id: int | None = None
     fdc_description: str | None = None

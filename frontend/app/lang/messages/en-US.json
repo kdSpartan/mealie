@@ -769,7 +769,17 @@
     "nutrition-calc-status-no_quantity": "No amount",
     "nutrition-calc-status-ignored": "Not counted",
     "nutrition-calc-status-recipe_reference": "Linked recipe",
-    "nutrition-calc-status-error": "Error"
+    "nutrition-calc-status-error": "Error",
+    "nutrition-calc-your-weights": "Your weights",
+    "nutrition-calc-your-weights-description": "Weights you know for this food, used before USDA's. Use \"each\" for whole items like \"2 chicken thighs\", or a unit name like \"clove\" or \"can\".",
+    "nutrition-calc-weight-name": "Unit or size",
+    "nutrition-calc-weight-grams": "Grams",
+    "nutrition-calc-add-weight": "Add weight",
+    "nutrition-calc-save-weights": "Save weights",
+    "nutrition-calc-usda-match": "USDA match",
+    "nutrition-calc-current-match": "Current match: {description}",
+    "nutrition-calc-search-failed": "USDA search failed: {message}",
+    "nutrition-calc-search-hint": "Tip: search for the basic food, like \"chicken thigh raw\" or \"shallots\"."
   },
   "recipe-finder": {
     "recipe-finder": "Recipe Finder",
