@@ -72,8 +72,7 @@ class RecipeNutritionController(BaseRecipeController):
             try:
                 self.service.patch_one(recipe.slug, RecipeDraft(nutrition=result.nutrition))
             except Exception as e:
-                self.handle_exceptions(e)
-                raise
+                raise recipe_http_error(e) from e
             result.saved = True
 
         return result

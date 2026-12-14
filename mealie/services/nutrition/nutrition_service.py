@@ -62,7 +62,7 @@ class FoodNutritionService(BaseService):
     @staticmethod
     def read_match(food: IngredientFoodOut) -> tuple[FoodNutritionMatchType | None, FdcFoodData | None]:
         extras = food.extras or {}
-        raw_match = extras.get(EXTRA_MATCH)
+        raw_match = str(extras.get(EXTRA_MATCH) or "")
         match_type: FoodNutritionMatchType | None = None
         if raw_match in FoodNutritionMatchType.__members__.values():
             match_type = FoodNutritionMatchType(raw_match)
@@ -91,10 +91,10 @@ class FoodNutritionService(BaseService):
             extras[EXTRA_DATA] = data.model_dump_json()
 
         # mirror the foods PUT route: a full save model, so relations like aliases are kept as they are
-        data = IngredientFoodSave.model_validate(
+        save_data = IngredientFoodSave.model_validate(
             {**food.model_dump(), "extras": extras, "group_id": self.repos.ingredient_foods.group_id}
         )
-        updated = self.repos.ingredient_foods.update(food.id, data)
+        updated = self.repos.ingredient_foods.update(food.id, save_data)
         food.extras = updated.extras
         return updated
 
@@ -164,7 +164,10 @@ class FoodNutritionService(BaseService):
             breakdown.note = "Parse this ingredient so it's linked to a food"
             return breakdown
 
-        food_id = ingredient.food.id  # type: ignore[union-attr]
+        food_id = ingredient.food.id
+        if food_id is None:
+            breakdown.status = IngredientNutritionStatus.no_food
+            return breakdown
         if food_id in looked_up:
             food = looked_up[food_id]
         else:
