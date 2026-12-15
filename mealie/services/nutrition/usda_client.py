@@ -100,7 +100,37 @@ def parse_nutrients(food_nutrients: list[dict[str, Any]]) -> dict[str, float]:
     if mono is not None or poly is not None:
         out["unsaturated_fat_content"] = (mono or 0) + (poly or 0)
 
-    return out
+    return check_calories(out)
+
+
+CALORIE_MISMATCH = 0.35
+"""How far a food's listed calories may be from what its protein, carbs and fat add up to"""
+
+
+def check_calories(nutrients: dict[str, float]) -> dict[str, float]:
+    """
+    Replaces listed calories that don't fit the food's own macros.
+
+    Some FoodData Central entries (mostly branded label data) list calories that are far off from their
+    protein, carbs and fat, e.g. 62 kcal per 100 g for 93/7 ground beef. The 4/4/9 estimate is close
+    enough for real foods, so a big mismatch means the listed number is the wrong one.
+    """
+
+    protein = nutrients.get("protein_content")
+    fat = nutrients.get("fat_content")
+    if protein is None or fat is None:
+        return nutrients
+
+    estimate = 4 * protein + 4 * nutrients.get("carbohydrate_content", 0) + 9 * fat
+    if estimate < 40:
+        # too little to judge; small rounding on a vegetable's label swings this a lot
+        return nutrients
+
+    listed = nutrients.get("calories")
+    # only a number that's too low is fixed: alcohol and sugar alcohols legitimately push it the other way
+    if listed is not None and listed >= (1 - CALORIE_MISMATCH) * estimate:
+        return nutrients
+    return {**nutrients, "calories": round(estimate, 1)}
 
 
 _LEADING_NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?(?:/\d+)?)\s*(.*)$")

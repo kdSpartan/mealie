@@ -3,7 +3,7 @@ import pytest
 from mealie.schema.recipe.recipe_ingredient import IngredientUnitCreate
 from mealie.schema.recipe.recipe_nutrition_calculation import FdcFoodData, IngredientNutritionStatus
 from mealie.services.nutrition.calculator import NutritionTotals, ingredient_grams, score_match
-from mealie.services.nutrition.usda_client import parse_food, parse_nutrients, parse_portions
+from mealie.services.nutrition.usda_client import check_calories, parse_food, parse_nutrients, parse_portions
 from tests.utils.usda_fixtures import FOODS
 
 
@@ -42,6 +42,28 @@ def test_parse_nutrients_converts_units():
     )
     assert nutrients["sodium_content"] == 500
     assert "calories" not in nutrients  # kJ under 208 is skipped rather than mislabeled
+
+
+def test_check_calories_fixes_listed_calories_that_are_too_low():
+    # a branded 93/7 ground beef listing 62 kcal per 100 g with ~152 kcal worth of macros
+    beef = check_calories({"calories": 62, "protein_content": 20.5, "fat_content": 7, "carbohydrate_content": 0})
+    assert beef["calories"] == pytest.approx(145)
+
+    missing = check_calories({"protein_content": 20.5, "fat_content": 7})
+    assert missing["calories"] == pytest.approx(145)
+
+
+@pytest.mark.parametrize(
+    "nutrients",
+    [
+        {"calories": 152, "protein_content": 20.5, "fat_content": 7},  # close enough
+        {"calories": 230, "protein_content": 0, "fat_content": 0, "carbohydrate_content": 30},  # alcohol adds more
+        {"calories": 5, "protein_content": 1, "fat_content": 0.2, "carbohydrate_content": 3},  # too small to judge
+        {"calories": 0},  # no macros
+    ],
+)
+def test_check_calories_leaves_plausible_values(nutrients: dict[str, float]):
+    assert check_calories(nutrients) == nutrients
 
 
 def test_parse_portions_for_survey_and_branded_foods():

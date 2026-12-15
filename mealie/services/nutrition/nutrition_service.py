@@ -25,7 +25,14 @@ from mealie.schema.recipe.recipe_nutrition_calculation import (
 from mealie.services._base_service import BaseService
 
 from .calculator import NutritionTotals, ingredient_grams, score_match
-from .usda_client import DATA_TYPES_ALL, DATA_TYPES_GENERIC, UsdaApiError, UsdaFoodDataClient, parse_search_result
+from .usda_client import (
+    DATA_TYPES_ALL,
+    DATA_TYPES_GENERIC,
+    UsdaApiError,
+    UsdaFoodDataClient,
+    check_calories,
+    parse_search_result,
+)
 
 EXTRA_MATCH = "fdc_match"
 EXTRA_ID = "fdc_id"
@@ -77,6 +84,8 @@ class FoodNutritionService(BaseService):
         if raw := extras.get(EXTRA_DATA):
             try:
                 data = FdcFoodData.model_validate(json.loads(raw))
+                # foods matched before the calorie check existed are cached with the listed number
+                data.nutrients = check_calories(data.nutrients)
             except ValueError, ValidationError:
                 data = None
 
