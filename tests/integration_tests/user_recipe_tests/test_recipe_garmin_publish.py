@@ -67,7 +67,7 @@ def create_recipe(api_client: TestClient, user: TestUser, nutrition: dict) -> tu
 def test_publish_requires_settings(api_client: TestClient, unique_user: TestUser, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(get_app_settings(), "GARMIN_PUBLISH_URL", None)
     slug, _ = create_recipe(api_client, unique_user, {"calories": "300"})
-    assert api_client.post(f"/api/recipes/{slug}/garmin", headers=unique_user.token).status_code == 503
+    assert api_client.post(f"/api/recipes/{slug}/garmin", headers=unique_user.token).status_code == 409
     assert api_client.get("/api/app/about").json()["enableGarminPublish"] is False
 
 
@@ -116,7 +116,7 @@ def test_publish_without_calories_or_with_bad_key(
     slug, _ = create_recipe(api_client, unique_user, {"calories": "100"})
     monkeypatch.setattr(get_app_settings(), "GARMIN_PUBLISH_API_KEY", "wrong")
     response = api_client.post(f"/api/recipes/{slug}/garmin", headers=unique_user.token)
-    assert response.status_code == 502
+    assert response.status_code == 424
     assert "API key" in response.json()["detail"]["message"]
 
     assert api_client.post("/api/recipes/does-not-exist/garmin", headers=unique_user.token).status_code == 404

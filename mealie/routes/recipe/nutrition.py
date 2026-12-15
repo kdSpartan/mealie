@@ -32,11 +32,13 @@ def nutrition_http_error(e: Exception) -> HTTPException:
 
 
 def garmin_http_error(e: Exception) -> HTTPException:
+    # No 5xx status: a proxy such as Cloudflare replaces a 5xx answer with its own error page,
+    # and the user then does not see the message.
     if isinstance(e, GarminPublishNotConfigured):
-        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=ErrorResponse.respond(message=str(e)))
+        return HTTPException(status.HTTP_409_CONFLICT, detail=ErrorResponse.respond(message=str(e)))
     if isinstance(e, ValueError):
         return HTTPException(status.HTTP_400_BAD_REQUEST, detail=ErrorResponse.respond(message=str(e)))
-    return HTTPException(status.HTTP_502_BAD_GATEWAY, detail=ErrorResponse.respond(message=str(e)))
+    return HTTPException(status.HTTP_424_FAILED_DEPENDENCY, detail=ErrorResponse.respond(message=str(e)))
 
 
 def recipe_http_error(e: Exception) -> Exception:
