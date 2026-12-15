@@ -308,9 +308,7 @@ class FoodNutritionService(BaseService):
         unweighed = sum(
             1
             for ingredient, row in zip(ingredients, breakdown, strict=True)
-            if row.grams is None
-            and ingredient.quantity
-            and row.status != IngredientNutritionStatus.recipe_reference
+            if row.grams is None and ingredient.quantity and row.status != IngredientNutritionStatus.recipe_reference
         )
         return RecipeNutritionCalculation(
             nutrition=totals.per_serving(servings),
