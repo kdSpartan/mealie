@@ -68,9 +68,10 @@
       </v-card-text>
     </v-card>
 
+    <!-- Fork: the nutrition card is always on (it hides itself in view mode when empty) -->
     <RecipeNutrition
-      v-if="recipe.settings.showNutrition"
       v-model="recipe.nutrition"
+      v-model:serving-grams="servingGrams"
       class="mt-4"
       :edit="isEditForm"
       :ingredients="recipe.recipeIngredient"
@@ -101,6 +102,19 @@ import RecipeAssets from "@/components/Domain/Recipe/RecipeAssets.vue";
 const recipe = defineModel<RecipeOut>({ required: true });
 const { isEditForm, imageKey } = usePageState(recipe.value.slug);
 const { recipeImage } = useStaticRoutes();
+
+// Fork: the weight of one serving lives in the recipe's extras, so no database migration is needed
+const SERVING_WEIGHT_EXTRA = "serving_weight_g";
+const servingGrams = computed<string | null>({
+  get: () => {
+    const value = recipe.value.extras?.[SERVING_WEIGHT_EXTRA];
+    return value === undefined || value === null || value === "" ? null : String(value);
+  },
+  set: (value) => {
+    const { [SERVING_WEIGHT_EXTRA]: _old, ...rest } = recipe.value.extras || {};
+    recipe.value.extras = value ? { ...rest, [SERVING_WEIGHT_EXTRA]: value } : rest;
+  },
+});
 
 const heroImageUrl = computed(() => recipe.value.image ? recipeImage(recipe.value.id, recipe.value.image, imageKey.value) : undefined);
 </script>

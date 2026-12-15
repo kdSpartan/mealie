@@ -17,7 +17,7 @@ class HouseholdPreferencesUpdate(MealieModel):
 
     # Recipe Defaults
     recipe_public: bool = True
-    recipe_show_nutrition: bool = False
+    recipe_show_nutrition: bool = True
     recipe_show_assets: bool = False
     recipe_landscape_view: bool = False
     recipe_disable_comments: bool = False

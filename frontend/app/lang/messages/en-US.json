@@ -788,7 +788,12 @@
     "nutrition-calc-usda-match": "USDA match",
     "nutrition-calc-current-match": "Current match: {description}",
     "nutrition-calc-search-failed": "USDA search failed: {message}",
-    "nutrition-calc-search-hint": "Tip: search for the basic food, like \"chicken thigh raw\" or \"shallots\"."
+    "nutrition-calc-search-hint": "Tip: search for the basic food, like \"chicken thigh raw\" or \"shallots\".",
+    "serving-weight": "Serving weight",
+    "serving-weight-about": "about {grams} g",
+    "serving-weight-hint": "Weigh your portion and log it as a fraction of a serving. Calculated from raw ingredients; weigh the finished dish for a better number.",
+    "nutrition-calc-weight-total": "per serving ({grams} g of ingredients in total, before cooking)",
+    "nutrition-calc-unweighed": "{count} ingredient(s) couldn't be weighed"
   },
   "recipe-finder": {
     "recipe-finder": "Recipe Finder",

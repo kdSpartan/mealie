@@ -6,6 +6,9 @@
       </v-card-title>
       <v-card-subtitle class="pb-1">
         {{ $t("recipe.per-serving") }}
+        <template v-if="servingGramsNumber">
+          · {{ $t("recipe.serving-weight-about", { grams: servingGramsNumber }) }}
+        </template>
       </v-card-subtitle>
       <v-divider class="mx-2 my-1" />
       <v-card-text v-if="edit">
@@ -24,9 +27,25 @@
             v-model="calculatorOpen"
             :ingredients="ingredients"
             :servings="servings"
-            @apply="modelValue = { ...modelValue, ...$event }"
+            @apply="applyCalculation"
           />
         </template>
+        <v-number-input
+          v-if="servingGrams !== undefined"
+          :model-value="servingGramsNumber"
+          :label="$t('recipe.serving-weight')"
+          :hint="$t('recipe.serving-weight-hint')"
+          persistent-hint
+          suffix="g"
+          density="compact"
+          autocomplete="off"
+          variant="underlined"
+          inset
+          :precision="0"
+          :min="0"
+          class="mb-3"
+          @update:model-value="servingGrams = $event ? String(Math.round($event)) : null"
+        />
         <div
           v-for="(item, key, index) in modelValue"
           :key="index"
@@ -99,6 +118,17 @@ const { $appInfo } = useNuxtApp();
 const calculatorOpen = ref(false);
 
 const modelValue = defineModel<Nutrition>({ required: true });
+/** Weight of one serving in grams, as a string (kept in the recipe's extras). Undefined hides the field. */
+const servingGrams = defineModel<string | null | undefined>("servingGrams", { default: undefined });
+
+const servingGramsNumber = computed(() => parseNutritionValue(servingGrams.value ?? null));
+
+function applyCalculation(event: { nutrition: Nutrition; servingGrams: number | null }) {
+  modelValue.value = { ...modelValue.value, ...event.nutrition };
+  if (event.servingGrams && servingGrams.value !== undefined) {
+    servingGrams.value = String(Math.round(event.servingGrams));
+  }
+}
 
 const { labels } = useNutritionLabels();
 const valueNotNull = computed(() => {

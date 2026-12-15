@@ -17,7 +17,11 @@ from mealie.services.nutrition.garmin_publisher import (
     GarminPublishError,
     GarminPublishNotConfigured,
 )
-from mealie.services.nutrition.nutrition_service import FoodNutritionService, NutritionNotConfigured
+from mealie.services.nutrition.nutrition_service import (
+    SERVING_WEIGHT_EXTRA,
+    FoodNutritionService,
+    NutritionNotConfigured,
+)
 from mealie.services.nutrition.usda_client import UsdaApiError
 
 from ._base import BaseRecipeController
@@ -84,7 +88,10 @@ class RecipeNutritionController(BaseRecipeController):
 
         if save:
             try:
-                self.service.patch_one(recipe.slug, RecipeDraft(nutrition=result.nutrition))
+                extras = dict(recipe.extras or {})
+                if result.serving_grams:
+                    extras[SERVING_WEIGHT_EXTRA] = str(int(result.serving_grams))
+                self.service.patch_one(recipe.slug, RecipeDraft(nutrition=result.nutrition, extras=extras))
             except Exception as e:
                 raise recipe_http_error(e) from e
             result.saved = True

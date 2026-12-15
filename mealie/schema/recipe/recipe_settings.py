@@ -5,7 +5,7 @@ from mealie.schema._mealie import MealieModel
 
 class RecipeSettings(MealieModel):
     public: bool = False
-    show_nutrition: bool = False
+    show_nutrition: bool = True
     show_assets: bool = False
     landscape_view: bool = False
     disable_comments: bool = True

@@ -35,6 +35,9 @@ EXTRA_KEYS = (EXTRA_MATCH, EXTRA_ID, EXTRA_DESCRIPTION, EXTRA_DATA)
 EXTRA_PORTIONS = "nutrition_portions"
 """The household's own weights for a food; kept when the USDA match changes"""
 
+SERVING_WEIGHT_EXTRA = "serving_weight_g"
+"""Recipe extra holding the weight of one serving in grams (calculated or entered by hand)"""
+
 MIN_AUTO_MATCH_SCORE = 6.0
 """Below this, an automatic match is more likely wrong than right, so we leave the food unmatched"""
 
@@ -237,19 +240,30 @@ class FoodNutritionService(BaseService):
         looked_up[food_id] = food
 
         breakdown.match_type = match_type
-        if match_type == FoodNutritionMatchType.ignored:
-            breakdown.status = IngredientNutritionStatus.ignored
-            breakdown.note = "Marked as not counted"
-            return breakdown
-        if data is None:
-            breakdown.status = IngredientNutritionStatus.no_match
-            breakdown.note = "No USDA match found, choose one"
+        text = " ".join(t for t in (ingredient.note, ingredient.original_text) if t)
+
+        if match_type == FoodNutritionMatchType.ignored or data is None:
+            if match_type == FoodNutritionMatchType.ignored:
+                breakdown.status = IngredientNutritionStatus.ignored
+                breakdown.note = "Marked as not counted"
+            else:
+                breakdown.status = IngredientNutritionStatus.no_match
+                breakdown.note = "No USDA match found, choose one"
+            # still weigh it when the amount allows (e.g. "1 cup water"), for the serving weight
+            weighed = ingredient_grams(
+                ingredient.quantity,
+                ingredient.unit,  # type: ignore[arg-type]
+                FdcFoodData(fdc_id=0, description=food.name),
+                custom_portions=self.read_custom_portions(food),
+                note=text,
+            )
+            if weighed.grams is not None:
+                breakdown.grams = round(weighed.grams, 1)
             return breakdown
 
         breakdown.fdc_id = data.fdc_id
         breakdown.fdc_description = data.description
 
-        text = " ".join(t for t in (ingredient.note, ingredient.original_text) if t)
         grams = ingredient_grams(
             ingredient.quantity,
             ingredient.unit,  # type: ignore[arg-type]
@@ -290,8 +304,19 @@ class FoodNutritionService(BaseService):
                 )
 
         servings = servings if servings and servings > 0 else 1
+        total_grams = sum(row.grams for row in breakdown if row.grams is not None)
+        unweighed = sum(
+            1
+            for ingredient, row in zip(ingredients, breakdown, strict=True)
+            if row.grams is None
+            and ingredient.quantity
+            and row.status != IngredientNutritionStatus.recipe_reference
+        )
         return RecipeNutritionCalculation(
             nutrition=totals.per_serving(servings),
             servings=servings,
             ingredients=breakdown,
+            total_grams=round(total_grams, 1) if total_grams else None,
+            serving_grams=round(total_grams / servings) if total_grams else None,
+            unweighed_ingredients=unweighed,
         )
