@@ -21,6 +21,7 @@ import type {
   RecipeTimelineEventUpdate,
   RecipeNutritionCalculateRequest,
   RecipeNutritionCalculation,
+  RecipeGarminPublication,
 } from "~/lib/api/types/recipe";
 import type { SSEDataEventDone, SSEDataEventMessage } from "~/lib/api/types/response";
 import type { ApiRequestInstance, PaginationData, RequestResponse } from "~/lib/api/types/non-generated";
@@ -57,6 +58,7 @@ const routes = {
   recipesRecipeSlugAssets: (recipe_slug: string) => `${prefix}/recipes/${recipe_slug}/assets`,
   recipesRecipeSlugAssetsUrl: (recipe_slug: string) => `${prefix}/recipes/${recipe_slug}/assets/url`,
   recipesRecipeSlugExportsPdf: (recipe_slug: string) => `${prefix}/recipes/${recipe_slug}/exports/pdf`,
+  recipesRecipeSlugGarmin: (recipe_slug: string) => `${prefix}/recipes/${recipe_slug}/garmin`,
 
   recipesSlugComments: (slug: string) => `${prefix}/recipes/${slug}/comments`,
   recipesSlugCommentsId: (slug: string, id: number) => `${prefix}/recipes/${slug}/comments/${id}`,
@@ -107,6 +109,21 @@ export class RecipeAPI extends BaseCRUDAPI<RecipeCreate, RecipeOut, RecipeDraft,
   /** Calculates per-serving nutrition from (possibly unsaved) ingredients using USDA FoodData Central */
   async calculateNutrition(payload: RecipeNutritionCalculateRequest) {
     return await this.requests.post<RecipeNutritionCalculation>(routes.recipesNutritionCalculate, payload);
+  }
+
+  /** Whether the recipe is published to Garmin Connect as a custom food */
+  async getGarminPublication(recipeSlug: string) {
+    return await this.requests.get<RecipeGarminPublication>(routes.recipesRecipeSlugGarmin(recipeSlug));
+  }
+
+  /** Publishes the saved recipe's per-serving nutrition to Garmin Connect as a custom food (or updates it) */
+  async publishToGarmin(recipeSlug: string) {
+    return await this.requests.post<RecipeGarminPublication>(routes.recipesRecipeSlugGarmin(recipeSlug), {});
+  }
+
+  /** Deletes the recipe's custom food from Garmin Connect */
+  async unpublishFromGarmin(recipeSlug: string) {
+    return await this.requests.delete<RecipeGarminPublication>(routes.recipesRecipeSlugGarmin(recipeSlug));
   }
 
   getPdfUrl(recipeSlug: string) {

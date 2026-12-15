@@ -28,6 +28,7 @@ from .recipe_comments import (
     RecipeCommentUpdate,
     RecipeCommentUser,
 )
+from .recipe_garmin import RecipeGarminPublication
 from .recipe_image_types import RecipeImageTypes
 from .recipe_ingredient import (
     IngredientConfidence,
@@ -158,6 +159,7 @@ __all__ = [
     "IngredientReferences",
     "NoteReference",
     "RecipeStep",
+    "RecipeGarminPublication",
     "RecipeImageTypes",
     "Nutrition",
     "FdcFoodData",

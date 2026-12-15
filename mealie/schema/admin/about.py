@@ -26,6 +26,7 @@ class AppInfo(MealieModel):
     allowed_iframe_hosts: list[str] = []
     branding_name: str = "Mealie"
     branding_logo_url: str | None = None
+    enable_garmin_publish: bool = False
 
 
 class AppTheme(MealieModel):

@@ -402,6 +402,22 @@ class AppSettings(AppLoggingSettings):
         return bool(self.USDA_FDC_API_KEY)
 
     # ===============================================
+    # Garmin Connect publishing (through the fitness dashboard)
+
+    GARMIN_PUBLISH_URL: str | None = None
+    """
+    Base URL of the fitness dashboard that holds the Garmin Connect login, e.g. https://fitness.example.com.
+    When set together with GARMIN_PUBLISH_API_KEY, a recipe can be published to Garmin Connect as a
+    custom food with its per-serving nutrition.
+    """
+    GARMIN_PUBLISH_API_KEY: MaskedNoneString = None
+    """The dashboard's RECIPE_API_KEY"""
+
+    @property
+    def GARMIN_PUBLISH_ENABLED(self) -> bool:
+        return bool(self.GARMIN_PUBLISH_URL and self.GARMIN_PUBLISH_API_KEY)
+
+    # ===============================================
     # LDAP Configuration
 
     LDAP_AUTH_ENABLED: bool = False
