@@ -1,7 +1,7 @@
 <template>
   <div>
     <div
-      v-for="(_, key) in model"
+      v-for="key in visibleKeys"
       :key="key"
       class="d-flex align-center"
     >
@@ -44,6 +44,12 @@ const labels: Record<keyof RecipeSettings, string> = {
   disableComments: i18n.t("recipe.disable-comments"),
   locked: i18n.t("recipe.locked"),
 };
+
+// Fork: the nutrition card is always shown, so its switch would do nothing
+const hiddenKeys: (keyof RecipeSettings)[] = ["showNutrition"];
+const visibleKeys = computed(() =>
+  (Object.keys(model.value) as (keyof RecipeSettings)[]).filter(key => !hiddenKeys.includes(key)),
+);
 </script>
 
 <style lang="scss" scoped></style>

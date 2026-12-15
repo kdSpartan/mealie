@@ -128,3 +128,13 @@ def test_publish_without_calories_or_with_bad_key(
 )
 def test_parse_amount(value: str | None, expected: float | None):
     assert parse_amount(value) == expected
+
+
+def test_publish_sends_serving_weight(api_client: TestClient, unique_user: TestUser, dashboard: FakeDashboard):
+    slug, recipe = create_recipe(api_client, unique_user, {"calories": "300"})
+    recipe["extras"] = {"serving_weight_g": "200"}
+    assert api_client.put(api_routes.recipes_slug(slug), json=recipe, headers=unique_user.token).status_code == 200
+
+    assert api_client.post(f"/api/recipes/{slug}/garmin", headers=unique_user.token).status_code == 200
+    body = dashboard.requests[-1][2]
+    assert body["serving_grams"] == 200

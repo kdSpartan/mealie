@@ -407,7 +407,7 @@ def _bulk_action_payloads(slug: str) -> list[tuple[str, dict]]:
         (api_routes.recipes_bulk_actions_categorize, {"recipes": [slug], "categories": [tag]}),
         (
             api_routes.recipes_bulk_actions_settings,
-            {"recipes": [slug], "settings": RecipeSettings(public=True, show_nutrition=True).model_dump(by_alias=True)},
+            {"recipes": [slug], "settings": RecipeSettings(public=True, show_assets=True).model_dump(by_alias=True)},
         ),
     ]
 
@@ -418,7 +418,7 @@ def _assert_recipe_unchanged(owner: TestUser, slug: str):
     assert not recipe.tags
     assert not recipe.recipe_category
     assert not recipe.settings.public
-    assert not recipe.settings.show_nutrition
+    assert not recipe.settings.show_assets
 
 
 def _recipe_locked_to_other_households(owner: TestUser) -> RecipeOut:

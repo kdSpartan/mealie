@@ -114,7 +114,7 @@ export function useUserPrintPreferences(): Ref<UserPrintPreferences> {
       showDescription: true,
       showLinkedIngredients: false,
       showNotes: true,
-      showNutrition: false,
+      showNutrition: true,
       showSubstitutions: true,
       expandChildRecipes: false,
     },

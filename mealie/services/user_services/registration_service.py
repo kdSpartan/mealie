@@ -70,7 +70,7 @@ class RegistrationService:
             private_household=self.registration.private,
             first_day_of_week=0,
             recipe_public=not self.registration.private,
-            recipe_show_nutrition=self.registration.advanced,
+            recipe_show_nutrition=True,  # fork: nutrition is always on
             recipe_show_assets=self.registration.advanced,
             recipe_landscape_view=False,
             recipe_disable_comments=self.registration.advanced,

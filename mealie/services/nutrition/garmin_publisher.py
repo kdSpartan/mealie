@@ -17,6 +17,7 @@ from pydantic import UUID4
 from mealie.core.settings.settings import AppSettings
 from mealie.schema.recipe.recipe import RecipeOut
 from mealie.schema.recipe.recipe_garmin import RecipeGarminPublication
+from mealie.services.nutrition.nutrition_service import SERVING_WEIGHT_EXTRA
 
 REQUEST_TIMEOUT = 60  # the dashboard logs in to Garmin and makes a few requests
 
@@ -65,11 +66,17 @@ def build_payload(recipe: RecipeOut) -> dict[str, Any]:
         amount = parse_amount(getattr(nutrition, field))
         if amount is not None:
             per_serving[key] = amount
-    return {
+    payload: dict[str, Any] = {
         "source_id": str(recipe.id),
         "name": recipe.name[:100],
         "nutrition": per_serving,
     }
+    # the weight of one serving lets Garmin show "1 serving = 200 g", so a weighed portion can be
+    # logged as a fraction of a serving
+    serving_grams = parse_amount((recipe.extras or {}).get(SERVING_WEIGHT_EXTRA))
+    if serving_grams:
+        payload["serving_grams"] = serving_grams
+    return payload
 
 
 class GarminPublisher:

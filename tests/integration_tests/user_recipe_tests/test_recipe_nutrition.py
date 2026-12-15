@@ -78,6 +78,12 @@ def test_calculate_auto_matches_and_caches(
     assert data["nutrition"]["calories"] == str(expected_calories)
     assert data["servings"] == 4
 
+    # water isn't matched, but "1 cup" still weighs about 237 g; salt has no amount
+    assert water["grams"] == pytest.approx(236.6, abs=0.1)
+    assert data["totalGrams"] == pytest.approx(250 + 88 + 236.6, abs=0.2)
+    assert data["servingGrams"] == round((250 + 88 + 236.6) / 4)
+    assert data["unweighedIngredients"] == 0
+
     # the match is cached on the food, so a second calculation doesn't search USDA again for it
     stored = api_client.get(api_routes.foods_item_id(ingredients[0]["food"]["id"]), headers=unique_user.token).json()
     assert stored["extras"]["fdc_id"] == "169761"
@@ -147,6 +153,7 @@ def test_calculate_and_save_for_recipe(
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["saved"] is True
+    assert recipe_extras_serving(api_client, unique_user, slug) == str(int(data["servingGrams"]))
 
     recipe = api_client.get(api_routes.recipes_slug(slug), headers=unique_user.token).json()
     assert recipe["nutrition"]["calories"] == data["nutrition"]["calories"]
@@ -196,3 +203,7 @@ def test_search_falls_back_to_generic_foods(api_client: TestClient, unique_user:
     assert response.status_code == 200
     assert response.json()[0]["fdcId"] == 171287
     assert usda.calls[-1][1]["dataType"] == ["Foundation", "SR Legacy"]
+
+
+def recipe_extras_serving(api_client: TestClient, user: TestUser, slug: str) -> str | None:
+    return api_client.get(api_routes.recipes_slug(slug), headers=user.token).json()["extras"].get("serving_weight_g")

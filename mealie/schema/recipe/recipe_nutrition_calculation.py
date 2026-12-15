@@ -100,6 +100,12 @@ class RecipeNutritionCalculation(MealieOutModel):
     """Per serving"""
     servings: float
     ingredients: list[IngredientNutritionBreakdown] = []
+    total_grams: float | None = None
+    """Raw weight of the weighed ingredients; cooking changes it, so it's an estimate"""
+    serving_grams: float | None = None
+    """total_grams / servings, rounded to whole grams"""
+    unweighed_ingredients: int = 0
+    """Ingredients with an amount that couldn't be weighed, so serving_grams is low by their weight"""
     saved: bool = False
 
 

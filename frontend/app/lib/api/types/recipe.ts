@@ -519,6 +519,9 @@ export interface RecipeNutritionCalculation {
   nutrition: Nutrition;
   servings: number;
   ingredients: IngredientNutritionBreakdown[];
+  totalGrams: number | null;
+  servingGrams: number | null;
+  unweighedIngredients: number;
   saved: boolean;
 }
 export interface RecipeOut {

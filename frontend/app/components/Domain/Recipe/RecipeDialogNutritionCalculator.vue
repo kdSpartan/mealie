@@ -33,6 +33,19 @@
             {{ item.label }}: {{ item.value }} {{ item.suffix }}
           </v-chip>
         </div>
+        <div
+          v-if="result.servingGrams"
+          class="text-body-2 mb-1"
+        >
+          <strong>{{ $t("recipe.serving-weight-about", { grams: result.servingGrams }) }}</strong>
+          {{ $t("recipe.nutrition-calc-weight-total", { grams: Math.round(result.totalGrams || 0) }) }}
+          <span
+            v-if="result.unweighedIngredients"
+            class="text-warning"
+          >
+            · {{ $t("recipe.nutrition-calc-unweighed", { count: result.unweighedIngredients }) }}
+          </span>
+        </div>
         <div class="text-caption mb-3">
           {{ $t("recipe.nutrition-calc-servings", { servings: result.servings }) }}
           <span v-if="notCounted > 0">
@@ -281,7 +294,7 @@ interface Props {
 }
 const props = defineProps<Props>();
 const dialog = defineModel<boolean>({ default: false });
-const emit = defineEmits<{ (e: "apply", value: Nutrition): void }>();
+const emit = defineEmits<{ (e: "apply", value: { nutrition: Nutrition; servingGrams: number | null }): void }>();
 
 const i18n = useI18n();
 const api = useUserApi();
@@ -353,7 +366,7 @@ function statusColor(status: IngredientNutritionStatus) {
 
 function apply() {
   if (result.value) {
-    emit("apply", result.value.nutrition);
+    emit("apply", { nutrition: result.value.nutrition, servingGrams: result.value.servingGrams });
   }
 }
 

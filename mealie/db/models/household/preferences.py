@@ -34,7 +34,7 @@ class HouseholdPreferencesModel(SqlAlchemyBase, BaseMixins):
 
     # Recipe Defaults
     recipe_public: FilterableColumn[bool | None] = mapped_column(sa.Boolean, default=True)
-    recipe_show_nutrition: FilterableColumn[bool | None] = mapped_column(sa.Boolean, default=False)
+    recipe_show_nutrition: FilterableColumn[bool | None] = mapped_column(sa.Boolean, default=True)
     recipe_show_assets: FilterableColumn[bool | None] = mapped_column(sa.Boolean, default=False)
     recipe_landscape_view: FilterableColumn[bool | None] = mapped_column(sa.Boolean, default=False)
     recipe_disable_comments: FilterableColumn[bool | None] = mapped_column(sa.Boolean, default=False)
