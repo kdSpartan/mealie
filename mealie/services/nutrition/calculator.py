@@ -241,6 +241,10 @@ def _word_match(needle: str, haystack: str) -> bool:
     return any(word.rstrip("s") == needle for word in haystack.split()) or (" " in needle and needle in haystack)
 
 
+MAX_ITEM_COUNT = 24
+"""Above this, an amount without a unit is read as grams rather than a count of whole items"""
+
+
 def ingredient_grams(
     quantity: float | None,
     unit: IngredientUnitCreate | None,
@@ -266,6 +270,14 @@ def ingredient_grams(
 
     if not quantity:
         return GramsResult(None, IngredientNutritionStatus.no_quantity, "No amount, not counted")
+
+    if not unit and quantity > MAX_ITEM_COUNT:
+        # "200 canned corn" means 200 g that lost its unit, not 200 cans
+        return GramsResult(
+            quantity,
+            IngredientNutritionStatus.estimated,
+            f"No unit, and {_fmt(quantity)} is too many to count, so assumed {_fmt(quantity)} g",
+        )
 
     custom = custom_portions or []
     if custom:
@@ -418,14 +430,30 @@ PART_WORDS = {
     "infant",
     "formula",
     "restaurant",
+    "cream",
+    "mechanically",
+    "variety",
 }
 """Words that turn a food into a different product or cut when the query doesn't ask for them"""
 
 NEGATIONS = ("no", "without", "free", "less")
 
+MISSING_WORD_PENALTY = 4
+"""Per query word a description lacks, on top of the lower coverage; "beef stock" isn't any beef"""
+
+
+SYNONYMS = {"jasmine": "white", "basmati": "white", "stock": "broth"}
+"""Words USDA doesn't use, mapped to the ones it does ("jasmine rice" is "Rice, white, long-grain")"""
+
+
+def search_terms(name: str) -> str:
+    """A food name in USDA's words, for searching"""
+    return " ".join(SYNONYMS.get(w.lower(), w) for w in name.split())
+
 
 def _words(text: str) -> list[str]:
-    return [w.rstrip("s") if len(w) > 3 else w for w in _norm(text).replace(".", " ").split() if w]
+    words = [w.rstrip("s") if len(w) > 3 else w for w in _norm(text).replace(".", " ").split() if w]
+    return [SYNONYMS.get(w, w) for w in words]
 
 
 def score_match(query: str, description: str, data_type: str | None = None) -> float:
@@ -443,8 +471,8 @@ def score_match(query: str, description: str, data_type: str | None = None) -> f
         return 0
     q_set = set(q_words)
 
-    covered = sum(1 for w in q_set if w in d_words) / len(q_set)
-    score = covered * 10
+    missing = sum(1 for w in q_set if w not in d_words)
+    score = (1 - missing / len(q_set)) * 10 - missing * MISSING_WORD_PENALTY
 
     segments = [seg for seg in description.lower().split(",") if seg.strip()]
     first = _words(segments[0]) if segments else []
@@ -452,6 +480,9 @@ def score_match(query: str, description: str, data_type: str | None = None) -> f
         score += 3
     if first and set(first) <= q_set:
         score += 2
+    elif first and first[0] in q_set:
+        # "Rice crackers" for "jasmine rice": the first part names a different product
+        score -= len(set(first) - q_set) * 1.5
     if "raw" in d_words and "raw" not in q_set:
         score += 1.5
     score -= max(0, len(segments) - 2) * 0.4

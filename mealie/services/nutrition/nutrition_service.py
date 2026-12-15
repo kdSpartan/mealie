@@ -24,8 +24,15 @@ from mealie.schema.recipe.recipe_nutrition_calculation import (
 )
 from mealie.services._base_service import BaseService
 
-from .calculator import NutritionTotals, ingredient_grams, score_match
-from .usda_client import DATA_TYPES_ALL, DATA_TYPES_GENERIC, UsdaApiError, UsdaFoodDataClient, parse_search_result
+from .calculator import NutritionTotals, _words, ingredient_grams, score_match, search_terms
+from .usda_client import (
+    DATA_TYPES_ALL,
+    DATA_TYPES_GENERIC,
+    UsdaApiError,
+    UsdaFoodDataClient,
+    check_calories,
+    parse_search_result,
+)
 
 EXTRA_MATCH = "fdc_match"
 EXTRA_ID = "fdc_id"
@@ -77,6 +84,8 @@ class FoodNutritionService(BaseService):
         if raw := extras.get(EXTRA_DATA):
             try:
                 data = FdcFoodData.model_validate(json.loads(raw))
+                # foods matched before the calorie check existed are cached with the listed number
+                data.nutrients = check_calories(data.nutrients)
             except ValueError, ValidationError:
                 data = None
 
@@ -139,6 +148,7 @@ class FoodNutritionService(BaseService):
         )
 
     async def search(self, query: str, generic_only: bool = False) -> list[FdcSearchResult]:
+        query = search_terms(query)
         if generic_only:
             foods = await self.client.search(query, DATA_TYPES_GENERIC)
         else:
@@ -160,19 +170,33 @@ class FoodNutritionService(BaseService):
     async def auto_match(self, food: IngredientFoodOut) -> FdcFoodData | None:
         """Searches USDA for the food's name and links the best generic result, if it's good enough"""
 
-        results = await self.client.search(food.name, DATA_TYPES_GENERIC)
-        best: tuple[float, int, dict] | None = None
-        for rank, result in enumerate(results):
-            # USDA's own ranking is a decent tie-breaker, so earlier results get a small bonus
-            description = str(result.get("description") or "")
-            score = score_match(food.name, description, result.get("dataType")) - rank * 0.05
-            if best is None or score > best[0]:
-                best = (score, rank, result)
+        def pick(results: list[dict]) -> tuple[float, dict] | None:
+            best: tuple[float, dict] | None = None
+            for rank, result in enumerate(results):
+                # USDA's own ranking is a decent tie-breaker, so earlier results get a small bonus
+                description = str(result.get("description") or "")
+                score = score_match(food.name, description, result.get("dataType")) - rank * 0.05
+                if best is None or score > best[0]:
+                    best = (score, result)
+            return best
+
+        query = search_terms(food.name)
+        results = await self.client.search(query, DATA_TYPES_GENERIC)
+        best = pick(results)
+
+        # A word USDA never uses ("extra" in "extra lean ground beef") can leave the plain food out of the
+        # results. Search again without the words no result had, still scoring against the full name.
+        found = {w for r in results for w in _words(str(r.get("description") or ""))}
+        kept = [w for w in query.split() if any(part in found for part in _words(w))]
+        if kept and len(kept) < len(query.split()):
+            retry = pick(await self.client.search(" ".join(kept), DATA_TYPES_GENERIC))
+            if retry and (best is None or retry[0] > best[0]):
+                best = retry
 
         if best is None or best[0] < MIN_AUTO_MATCH_SCORE:
             return None
 
-        data = await self.client.get_food(int(best[2]["fdcId"]))
+        data = await self.client.get_food(int(best[1]["fdcId"]))
         if data:
             self._save_match(food, FoodNutritionMatchType.auto, data)
         return data
