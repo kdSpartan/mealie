@@ -64,6 +64,10 @@
           </v-list-item-title>
         </v-list-item>
       </v-list>
+      <RecipeGarminPublish
+        v-if="showGarmin"
+        :slug="slug"
+      />
     </v-card>
   </div>
 </template>
@@ -72,6 +76,7 @@
 import { parseNutritionValue, useNutritionLabels } from "~/composables/recipes";
 import type { Nutrition, RecipeIngredient } from "~/lib/api/types/recipe";
 import RecipeDialogNutritionCalculator from "~/components/Domain/Recipe/RecipeDialogNutritionCalculator.vue";
+import RecipeGarminPublish from "~/components/Domain/Recipe/RecipeGarminPublish.vue";
 import type { NutritionLabelType } from "~/composables/recipes/use-recipe-nutrition";
 
 interface Props {
@@ -79,12 +84,17 @@ interface Props {
   /** When given (in edit mode), offers to calculate the values from these ingredients */
   ingredients?: RecipeIngredient[] | null;
   servings?: number;
+  /** The saved recipe's slug; in view mode, offers to publish it to Garmin Connect when the server allows it */
+  slug?: string;
 }
 const props = withDefaults(defineProps<Props>(), {
   edit: true,
   ingredients: null,
   servings: 1,
+  slug: "",
 });
+
+const { $appInfo } = useNuxtApp();
 
 const calculatorOpen = ref(false);
 
@@ -102,6 +112,7 @@ const valueNotNull = computed(() => {
 });
 
 const showViewer = computed(() => !props.edit && valueNotNull.value);
+const showGarmin = computed(() => showViewer.value && !!props.slug && !!$appInfo?.enableGarminPublish);
 
 function updateValue(key: number | string, value: number | null) {
   modelValue.value = { ...modelValue.value, [key]: value?.toString() ?? null };

@@ -75,6 +75,7 @@
       :edit="isEditForm"
       :ingredients="recipe.recipeIngredient"
       :servings="recipe.recipeServings"
+      :slug="recipe.slug"
     />
     <RecipeAssets
       v-if="recipe.settings.showAssets"

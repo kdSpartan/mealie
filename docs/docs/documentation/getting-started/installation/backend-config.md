@@ -98,6 +98,15 @@ Recipes can calculate their nutrition facts from their parsed ingredients using 
 | USDA_FDC_API_KEY  |               None                | Free API key from <https://api.data.gov/signup/>. Enables the calculator.      |
 | USDA_FDC_BASE_URL | `https://api.nal.usda.gov/fdc/v1` | Only change this if you proxy or mirror the API                               |
 
+### Publishing to Garmin Connect
+
+A recipe can be published to Garmin Connect as a custom food with the nutrition of one serving, so it can be logged in Garmin whenever it's eaten. Open a saved recipe with nutrition facts and choose "Publish to Garmin" on its Nutrition card; publish again after changing the nutrition to update the same food. Mealie doesn't sign in to Garmin itself: it calls a fitness dashboard (`kdSpartan/fitness-dashboard`) that holds the Garmin login. Garmin has no official API for this, so it can break when Garmin changes its website.
+
+| Variables              | Default | Description                                                                        |
+| ---------------------- | :-----: | ---------------------------------------------------------------------------------- |
+| GARMIN_PUBLISH_URL     |  None   | Base URL of the fitness dashboard, e.g. `https://fitness.example.com`               |
+| GARMIN_PUBLISH_API_KEY |  None   | The dashboard's `RECIPE_API_KEY`. Both must be set to show the button.              |
+
 ### Webworker
 
 Changing the webworker settings may cause unforeseen memory leak issues with Mealie. It's best to leave these at the defaults unless you begin to experience issues with multiple users. Exercise caution when changing these settings

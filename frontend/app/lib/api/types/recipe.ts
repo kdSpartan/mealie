@@ -490,6 +490,12 @@ export interface RecipeCreate {
 export interface RecipeDuplicate {
   name?: string | null;
 }
+export interface RecipeGarminPublication {
+  published: boolean;
+  garminFoodId: string | null;
+  publishedAt: string | null;
+  status: string | null;
+}
 export interface RecipeIngredientBase {
   quantity?: number | null;
   unit?: IngredientUnitOut | IngredientUnitCreate | null;
