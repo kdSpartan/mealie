@@ -197,6 +197,17 @@ def test_note_weight_is_used(api_client: TestClient, unique_user: TestUser, usda
     assert data["ingredients"][0]["grams"] == pytest.approx(680.4, abs=0.1)
 
 
+def test_weight_only_in_original_text_is_ignored(
+    api_client: TestClient, unique_user: TestUser, usda: FakeUsda, ingredients: list[dict]
+):
+    # the weight was deleted from the note, but the imported line still has it
+    ingredients[1]["note"] = ""
+    ingredients[1]["originalText"] = "7 chicken thighs, about 1 ½ pounds"
+    body = {"recipeIngredient": ingredients[1:2], "recipeServings": 1}
+    data = api_client.post(CALCULATE, json=body, headers=unique_user.token).json()
+    assert data["ingredients"][0]["grams"] != pytest.approx(680.4, abs=0.1)
+
+
 def test_search_falls_back_to_generic_foods(api_client: TestClient, unique_user: TestUser, usda: FakeUsda):
     usda.fail_search_types = ["Branded"]
     response = api_client.get("/api/foods/nutrition/search", params={"query": "egg"}, headers=unique_user.token)

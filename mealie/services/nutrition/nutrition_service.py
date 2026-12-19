@@ -264,7 +264,9 @@ class FoodNutritionService(BaseService):
         looked_up[food_id] = food
 
         breakdown.match_type = match_type
-        text = " ".join(t for t in (ingredient.note, ingredient.original_text) if t)
+        # only the note: original_text is the line as first imported and isn't updated when the note is
+        # edited, so a weight deleted from the note would keep being used
+        text = ingredient.note or ""
 
         if match_type == FoodNutritionMatchType.ignored or data is None:
             if match_type == FoodNutritionMatchType.ignored:
