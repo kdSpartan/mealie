@@ -74,6 +74,12 @@ def test_calculate_auto_matches_and_caches(
     assert water["status"] == "no_match"
     assert salt["status"] == "no_food"
 
+    # each row shows its own macros for the whole amount, to find which ingredient drives a total
+    assert flour["protein"] == pytest.approx(25.8, abs=0.1)
+    assert flour["fat"] == pytest.approx(2.5, abs=0.1)
+    assert flour["carbohydrates"] == pytest.approx(190.8, abs=0.1)
+    assert water["protein"] is None
+
     expected_calories = round((364 * 2.5 + 143 * 0.88) / 4)
     assert data["nutrition"]["calories"] == str(expected_calories)
     assert data["servings"] == 4

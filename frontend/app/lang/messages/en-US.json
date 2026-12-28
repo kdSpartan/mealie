@@ -769,6 +769,7 @@
     "nutrition-calc-search-usda": "Search USDA foods",
     "nutrition-calc-no-results": "No USDA foods found",
     "nutrition-calc-per-100g": "{calories} kcal per 100 g",
+    "nutrition-calc-macros": "P {protein} · F {fat} · C {carbs} g",
     "nutrition-calc-not-counted": "{count} ingredient(s) weren't counted",
     "nutrition-calc-status-ok": "Counted",
     "nutrition-calc-status-estimated": "Estimated",

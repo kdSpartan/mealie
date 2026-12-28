@@ -260,6 +260,9 @@ export interface IngredientNutritionBreakdown {
   fdcDescription: string | null;
   grams: number | null;
   calories: number | null;
+  protein: number | null;
+  fat: number | null;
+  carbohydrates: number | null;
   status: IngredientNutritionStatus;
   note: string | null;
 }
