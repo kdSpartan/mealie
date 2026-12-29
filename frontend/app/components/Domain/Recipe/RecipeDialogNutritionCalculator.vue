@@ -81,6 +81,16 @@
                   <br>
                   <span class="text-caption">{{ row.calories }} kcal</span>
                 </template>
+                <template v-if="row.protein !== null || row.fat !== null || row.carbohydrates !== null">
+                  <br>
+                  <span class="text-caption text-medium-emphasis">
+                    {{ $t("recipe.nutrition-calc-macros", {
+                      protein: macro(row.protein),
+                      fat: macro(row.fat),
+                      carbs: macro(row.carbohydrates),
+                    }) }}
+                  </span>
+                </template>
               </td>
               <td class="text-no-wrap">
                 <v-chip
@@ -348,6 +358,13 @@ const notCounted = computed(() => {
 
 function ingredientText(index: number, row: IngredientNutritionBreakdown) {
   return row.display || props.ingredients[index]?.note || row.foodName || "";
+}
+
+function macro(value: number | null | undefined) {
+  if (value === null || value === undefined) {
+    return "–";
+  }
+  return value >= 10 ? Math.round(value) : value;
 }
 
 function statusColor(status: IngredientNutritionStatus) {

@@ -303,7 +303,15 @@ class FoodNutritionService(BaseService):
             breakdown.grams = round(grams.grams, 1)
             calories = totals.add(data, grams.grams)
             breakdown.calories = round(calories) if calories is not None else None
+            breakdown.protein = self._grams_of(data, "protein_content", grams.grams)
+            breakdown.fat = self._grams_of(data, "fat_content", grams.grams)
+            breakdown.carbohydrates = self._grams_of(data, "carbohydrate_content", grams.grams)
         return breakdown
+
+    @staticmethod
+    def _grams_of(data: FdcFoodData, nutrient: str, grams: float) -> float | None:
+        per_100g = data.nutrients.get(nutrient)
+        return round(per_100g * grams / 100, 1) if per_100g is not None else None
 
     async def calculate(self, ingredients: list[RecipeIngredient], servings: float) -> RecipeNutritionCalculation:
         # fail fast with a clear message rather than a breakdown full of "no match"

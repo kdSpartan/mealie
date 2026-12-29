@@ -91,6 +91,10 @@ class IngredientNutritionBreakdown(MealieOutModel):
     fdc_description: str | None = None
     grams: float | None = None
     calories: float | None = None
+    protein: float | None = None
+    fat: float | None = None
+    carbohydrates: float | None = None
+    """Grams of each in this ingredient's whole amount, like calories"""
     status: IngredientNutritionStatus
     note: str | None = None
 
