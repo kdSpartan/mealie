@@ -199,6 +199,87 @@
 
       <v-divider class="my-3" />
 
+      <div class="d-flex align-center">
+        <div class="text-subtitle-1 font-weight-medium">
+          {{ $t("recipe.nutrition-calc-own-label") }}
+        </div>
+        <v-spacer />
+        <v-btn
+          size="small"
+          variant="text"
+          @click="label.open = !label.open"
+        >
+          {{ label.open ? $t("general.close") : $t("recipe.nutrition-calc-own-label-enter") }}
+        </v-btn>
+      </div>
+      <p class="text-caption mb-2">
+        {{ $t("recipe.nutrition-calc-own-label-description") }}
+      </p>
+      <template v-if="label.open">
+        <div class="d-flex flex-wrap ga-2 mb-2">
+          <v-text-field
+            v-model="label.description"
+            :label="$t('recipe.nutrition-calc-own-label-name')"
+            :placeholder="matcher.foodName"
+            density="compact"
+            variant="outlined"
+            hide-details
+            style="min-width: 220px"
+          />
+          <v-text-field
+            v-model="label.servingName"
+            :label="$t('recipe.nutrition-calc-own-label-serving')"
+            :placeholder="$t('recipe.nutrition-calc-own-label-serving-placeholder')"
+            density="compact"
+            variant="outlined"
+            hide-details
+            style="max-width: 180px"
+          />
+          <v-number-input
+            v-model="label.servingGrams"
+            :label="$t('recipe.nutrition-calc-own-label-serving-grams')"
+            :min="0"
+            :precision="null"
+            control-variant="hidden"
+            density="compact"
+            variant="outlined"
+            hide-details
+            style="max-width: 160px"
+          />
+        </div>
+        <div class="d-flex flex-wrap ga-2">
+          <v-number-input
+            v-for="field in labelFields"
+            :key="field.key"
+            v-model="label.values[field.key]"
+            :label="field.label"
+            :suffix="field.suffix"
+            :min="0"
+            :precision="null"
+            control-variant="hidden"
+            density="compact"
+            variant="outlined"
+            hide-details
+            style="max-width: 200px"
+          />
+        </div>
+        <div class="d-flex mt-2">
+          <BaseButton
+            size="small"
+            color="success"
+            :disabled="matcher.loading || !(Number(label.servingGrams) > 0)"
+            @click="saveLabel"
+          >
+            <template #icon>
+              {{ $globals.icons.save }}
+            </template>
+            {{ $t("recipe.nutrition-calc-own-label-save") }}
+          </BaseButton>
+        </div>
+      </template>
+
+      <v-divider class="my-3" />
+
       <div class="text-subtitle-1 font-weight-medium">
         {{ $t("recipe.nutrition-calc-your-weights") }}
       </div>
@@ -290,6 +371,7 @@ import { useNutritionLabels } from "~/composables/recipes";
 import type {
   FdcPortion,
   FdcSearchResult,
+  FoodNutritionMatch,
   FoodNutritionMatchUpdate,
   IngredientNutritionBreakdown,
   IngredientNutritionStatus,
@@ -434,7 +516,9 @@ async function openMatcher(row: IngredientNutritionBreakdown) {
   matcher.searchError = "";
   matcher.open = true;
 
+  resetLabel(null);
   const { data } = await api.foods.getNutritionMatch(row.foodId);
+  resetLabel(data || null);
   matcher.portions = (data?.customPortions || []).map(p => ({ ...p }));
   if (!matcher.portions.length && (row.status === "unknown_unit" || row.status === "estimated")) {
     addPortion();
@@ -473,6 +557,88 @@ async function saveMatch(update: FoodNutritionMatchUpdate) {
   }
   matcher.open = false;
   await calculate();
+}
+
+// ==========================================================
+// Nutrition typed in from a label, for foods USDA doesn't have
+
+// label order, as printed on a US nutrition facts label
+const LABEL_KEYS = [
+  "calories",
+  "fatContent",
+  "saturatedFatContent",
+  "transFatContent",
+  "unsaturatedFatContent",
+  "cholesterolContent",
+  "sodiumContent",
+  "carbohydrateContent",
+  "fiberContent",
+  "sugarContent",
+  "proteinContent",
+] as const;
+type LabelKey = typeof LABEL_KEYS[number];
+
+const labelFields = computed(() =>
+  LABEL_KEYS.map((key) => {
+    const entry = (labels as Record<string, { label: string; suffix: string }>)[key];
+    return { key, label: entry?.label || key, suffix: entry?.suffix || "" };
+  }),
+);
+
+const label = reactive({
+  open: false,
+  description: "",
+  servingName: "",
+  servingGrams: null as number | null,
+  values: {} as Partial<Record<LabelKey, number | null>>,
+});
+
+function snakeCase(key: string) {
+  return key.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
+}
+
+function resetLabel(match: FoodNutritionMatch | null) {
+  label.open = false;
+  label.description = "";
+  label.servingName = "";
+  label.servingGrams = null;
+  label.values = {};
+
+  const data = match?.foodData;
+  if (match?.matchType !== "custom" || !data) return;
+
+  // stored per 100 g; show it again as the label's serving
+  const serving = data.portions?.[0];
+  const grams = serving?.grams || 100;
+  label.open = true;
+  label.description = data.description;
+  label.servingName = serving && serving.name !== "serving" ? `${serving.amount} ${serving.name}` : "";
+  label.servingGrams = grams;
+  for (const key of LABEL_KEYS) {
+    const per100 = data.nutrients?.[snakeCase(key)];
+    if (per100 !== undefined && per100 !== null) {
+      label.values[key] = Math.round(per100 * grams) / 100;
+    }
+  }
+}
+
+function saveLabel() {
+  const values = Object.fromEntries(
+    LABEL_KEYS.map((key) => {
+      const value = label.values[key];
+      return [key, value === null || value === undefined || value === ("" as unknown) ? null : Number(value)];
+    }),
+  );
+  return saveMatch({
+    fdcId: null,
+    ignore: false,
+    custom: {
+      description: label.description.trim(),
+      servingName: label.servingName.trim(),
+      servingGrams: Number(label.servingGrams),
+      ...values,
+    },
+  });
 }
 
 function choose(fdcId: number) {
