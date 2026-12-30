@@ -214,6 +214,43 @@ def test_weight_only_in_original_text_is_ignored(
     assert data["ingredients"][0]["grams"] != pytest.approx(680.4, abs=0.1)
 
 
+def test_custom_label_nutrition(api_client: TestClient, unique_user: TestUser, usda: FakeUsda):
+    seasoning = create_food(api_client, unique_user, "taco seasoning")
+    packet = create_unit(api_client, unique_user, "packet")
+    label = {
+        "description": "Store brand taco seasoning",
+        "servingName": "1 packet",
+        "servingGrams": 28,
+        "calories": 84,
+        "fatContent": 0.5,
+        "sodiumContent": 1400,
+        "carbohydrateContent": 16,
+        "proteinContent": 2,
+    }
+    route = f"/api/foods/{seasoning['id']}/nutrition"
+    response = api_client.put(route, json={"custom": label}, headers=unique_user.token)
+    assert response.status_code == 200, response.text
+    match = response.json()
+    assert match["matchType"] == "custom"
+    assert match["foodData"]["nutrients"]["calories"] == pytest.approx(300)  # per 100 g
+    assert match["foodData"]["portions"] == [{"name": "packet", "amount": 1.0, "grams": 28.0}]
+
+    # "2 packets" is weighed with the label's serving and counted without any USDA lookup
+    searches = usda.count("/foods/search")
+    body = {"recipeIngredient": [{"quantity": 2, "unit": packet, "food": seasoning, "note": ""}], "recipeServings": 2}
+    data = api_client.post(CALCULATE, json=body, headers=unique_user.token).json()
+    row = data["ingredients"][0]
+    assert row["status"] == "ok" and row["grams"] == 56 and row["matchType"] == "custom"
+    assert row["fdcDescription"] == "Store brand taco seasoning"
+    assert data["nutrition"]["calories"] == "84"
+    assert data["nutrition"]["sodiumContent"] == "1400"
+    assert usda.count("/foods/search") == searches
+
+    # a serving size is required
+    bad = {"custom": {**label, "servingGrams": 0}}
+    assert api_client.put(route, json=bad, headers=unique_user.token).status_code == 422
+
+
 def test_search_falls_back_to_generic_foods(api_client: TestClient, unique_user: TestUser, usda: FakeUsda):
     usda.fail_search_types = ["Branded"]
     response = api_client.get("/api/foods/nutrition/search", params={"query": "egg"}, headers=unique_user.token)

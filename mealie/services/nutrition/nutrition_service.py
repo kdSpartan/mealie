@@ -12,9 +12,11 @@ from pydantic import UUID4, ValidationError
 from mealie.repos.repository_factory import AllRepositories
 from mealie.schema.recipe.recipe_ingredient import IngredientFoodOut, IngredientFoodSave, RecipeIngredient
 from mealie.schema.recipe.recipe_nutrition_calculation import (
+    CUSTOM_FDC_ID,
     FdcFoodData,
     FdcPortion,
     FdcSearchResult,
+    FoodNutritionCustom,
     FoodNutritionMatch,
     FoodNutritionMatchType,
     FoodNutritionMatchUpdate,
@@ -30,6 +32,7 @@ from .usda_client import (
     DATA_TYPES_GENERIC,
     UsdaApiError,
     UsdaFoodDataClient,
+    _parse_amount,
     check_calories,
     parse_search_result,
 )
@@ -51,6 +54,29 @@ MIN_AUTO_MATCH_SCORE = 6.0
 
 class NutritionNotConfigured(Exception):
     pass
+
+
+MATCHED_TYPES = (FoodNutritionMatchType.auto, FoodNutritionMatchType.manual, FoodNutritionMatchType.custom)
+
+
+def custom_food_data(label: FoodNutritionCustom, food_name: str) -> FdcFoodData:
+    """Turns a label's per-serving numbers into the per-100 g data USDA foods are cached as"""
+
+    scale = 100 / label.serving_grams
+    nutrients = {
+        field: value * scale
+        for field, value in label.model_dump(exclude={"description", "serving_name", "serving_grams"}).items()
+        if value is not None
+    }
+    serving = label.serving_name.strip()
+    amount, name = _parse_amount(serving) if serving else (1.0, "serving")
+    return FdcFoodData(
+        fdc_id=CUSTOM_FDC_ID,
+        description=label.description.strip() or food_name,
+        data_type="Custom",
+        nutrients=nutrients,
+        portions=[FdcPortion(name=name or "serving", amount=amount, grams=label.serving_grams)],
+    )
 
 
 class FoodNutritionService(BaseService):
@@ -84,12 +110,14 @@ class FoodNutritionService(BaseService):
         if raw := extras.get(EXTRA_DATA):
             try:
                 data = FdcFoodData.model_validate(json.loads(raw))
-                # foods matched before the calorie check existed are cached with the listed number
-                data.nutrients = check_calories(data.nutrients)
+                if match_type != FoodNutritionMatchType.custom:
+                    # foods matched before the calorie check existed are cached with the listed number;
+                    # a user's own label is taken as typed
+                    data.nutrients = check_calories(data.nutrients)
             except ValueError, ValidationError:
                 data = None
 
-        if match_type in (FoodNutritionMatchType.auto, FoodNutritionMatchType.manual) and data is None:
+        if match_type in MATCHED_TYPES and data is None:
             # the cache is unreadable; treat it as unmatched so it gets looked up again
             match_type = None
         return match_type, data
@@ -208,6 +236,8 @@ class FoodNutritionService(BaseService):
 
         if update.ignore:
             food = self._save_match(food, FoodNutritionMatchType.ignored, None)
+        elif update.custom is not None:
+            food = self._save_match(food, FoodNutritionMatchType.custom, custom_food_data(update.custom, food.name))
         elif update.fdc_id is None:
             food = self._save_match(food, None, None)
         else:

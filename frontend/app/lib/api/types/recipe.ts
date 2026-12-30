@@ -6,7 +6,7 @@
 */
 
 export type ExportTypes = "json";
-export type FoodNutritionMatchType = "auto" | "manual" | "ignored";
+export type FoodNutritionMatchType = "auto" | "manual" | "ignored" | "custom";
 export type IngredientNutritionStatus =
   | "ok"
   | "estimated"
@@ -163,6 +163,23 @@ export interface FoodNutritionMatch {
 export interface FoodNutritionMatchUpdate {
   fdcId?: number | null;
   ignore?: boolean;
+  custom?: FoodNutritionCustom | null;
+}
+export interface FoodNutritionCustom {
+  description?: string;
+  servingName?: string;
+  servingGrams: number;
+  calories?: number | null;
+  fatContent?: number | null;
+  saturatedFatContent?: number | null;
+  transFatContent?: number | null;
+  unsaturatedFatContent?: number | null;
+  cholesterolContent?: number | null;
+  sodiumContent?: number | null;
+  carbohydrateContent?: number | null;
+  fiberContent?: number | null;
+  sugarContent?: number | null;
+  proteinContent?: number | null;
 }
 export interface FoodNutritionPortionsUpdate {
   portions?: FdcPortion[];

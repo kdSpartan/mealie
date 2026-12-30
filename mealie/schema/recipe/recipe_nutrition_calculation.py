@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from pydantic import UUID4
+from pydantic import UUID4, Field
 
 from mealie.schema._mealie import MealieModel
 from mealie.schema._mealie.mealie_model import MealieOutModel
@@ -43,6 +43,8 @@ class FoodNutritionMatchType(StrEnum):
     """Chosen by a user"""
     ignored = "ignored"
     """A user marked this food as having no nutrition worth counting (e.g. water)"""
+    custom = "custom"
+    """A user typed in the food's nutrition from a label, for foods USDA doesn't have"""
 
 
 class FoodNutritionMatch(MealieOutModel):
@@ -58,10 +60,36 @@ class FoodNutritionPortionsUpdate(MealieModel):
     portions: list[FdcPortion] = []
 
 
+CUSTOM_FDC_ID = 0
+"""fdc_id of a food whose nutrition a user typed in; USDA ids start at 1"""
+
+
+class FoodNutritionCustom(MealieModel):
+    """A nutrition label, as printed: the values are for one serving of serving_grams"""
+
+    description: str = ""
+    serving_name: str = ""
+    """E.g. "1 packet" or "2 tbsp"; lets "1 packet taco seasoning" be weighed by this serving"""
+    serving_grams: float = Field(gt=0)
+    calories: float | None = Field(default=None, ge=0)
+    fat_content: float | None = Field(default=None, ge=0)
+    saturated_fat_content: float | None = Field(default=None, ge=0)
+    trans_fat_content: float | None = Field(default=None, ge=0)
+    unsaturated_fat_content: float | None = Field(default=None, ge=0)
+    cholesterol_content: float | None = Field(default=None, ge=0)
+    sodium_content: float | None = Field(default=None, ge=0)
+    carbohydrate_content: float | None = Field(default=None, ge=0)
+    fiber_content: float | None = Field(default=None, ge=0)
+    sugar_content: float | None = Field(default=None, ge=0)
+    protein_content: float | None = Field(default=None, ge=0)
+
+
 class FoodNutritionMatchUpdate(MealieModel):
     fdc_id: int | None = None
     """The USDA food to use. Leave empty with ignore false to clear the match and allow auto-matching again."""
     ignore: bool = False
+    custom: FoodNutritionCustom | None = None
+    """Nutrition typed in from a label, used instead of a USDA food"""
 
 
 class IngredientNutritionStatus(StrEnum):
